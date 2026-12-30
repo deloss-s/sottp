@@ -1,5 +1,6 @@
 package net.delosss.home.iptv.core.data
 
+import androidx.room.AutoMigration
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
@@ -10,6 +11,7 @@ import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "playlists")
@@ -43,6 +45,14 @@ internal class ChannelRow(
     val headers: String,
 )
 
+/** The decoder that worked for a channel. Kept by name, because a refresh gives the channels new ids. */
+@Entity(
+    tableName = "decoders",
+    primaryKeys = ["playlistId", "channelName"],
+    foreignKeys = [ForeignKey(PlaylistRow::class, ["id"], ["playlistId"], onDelete = ForeignKey.CASCADE)],
+)
+internal class DecoderRow(val playlistId: Long, val channelName: String, val decoder: String)
+
 /** A saved playlist, without its link. */
 data class Playlist(val id: Long, val name: String, val channelCount: Int, val updatedAt: Long)
 
@@ -55,7 +65,13 @@ data class Channel(
     val logo: String?,
 )
 
-internal class StreamRow(val url: String, val headers: String)
+internal class StreamRow(
+    val playlistId: Long,
+    val name: String,
+    val url: String,
+    val headers: String,
+    val decoder: String?,
+)
 
 @Dao
 internal interface PlaylistDao {
@@ -65,8 +81,17 @@ internal interface PlaylistDao {
     @Query("SELECT id, number, name, groupName, logo FROM channels WHERE playlistId = :playlistId ORDER BY number")
     fun channels(playlistId: Long): Flow<List<Channel>>
 
-    @Query("SELECT url, headers FROM channels WHERE id = :channelId")
+    @Query(
+        "SELECT c.playlistId, c.name, c.url, c.headers, d.decoder FROM channels c " +
+            "LEFT JOIN decoders d ON d.playlistId = c.playlistId AND d.channelName = c.name WHERE c.id = :channelId",
+    )
     suspend fun stream(channelId: Long): StreamRow?
+
+    @Upsert
+    suspend fun remember(decoder: DecoderRow)
+
+    @Query("DELETE FROM decoders")
+    suspend fun forgetDecoders()
 
     @Query("SELECT * FROM playlists WHERE id = :id")
     suspend fun playlist(id: Long): PlaylistRow?
@@ -87,7 +112,11 @@ internal interface PlaylistDao {
     suspend fun deletePlaylist(id: Long)
 }
 
-@Database(entities = [PlaylistRow::class, ChannelRow::class], version = 1)
+@Database(
+    entities = [PlaylistRow::class, ChannelRow::class, DecoderRow::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 internal abstract class AppDatabase : RoomDatabase() {
     abstract fun playlists(): PlaylistDao
 }

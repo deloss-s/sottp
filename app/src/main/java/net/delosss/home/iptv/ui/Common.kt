@@ -10,6 +10,8 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import net.delosss.home.iptv.R
+import net.delosss.home.iptv.player.Decoder
 
 /** Focus looks the same everywhere: the primary colour and a little larger. [selected] is the choice in effect. */
 @Composable
@@ -34,6 +36,13 @@ fun ActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
         )
     }
 }
+
+val Decoder.label: Int
+    get() = when (this) {
+        Decoder.Hardware -> R.string.decoder_hardware
+        Decoder.Software -> R.string.decoder_software
+        Decoder.Vlc -> R.string.decoder_vlc
+    }
 
 /** Moves the focus as soon as the target is laid out. False if it did not appear. */
 suspend fun FocusRequester.requestWhenReady(): Boolean {

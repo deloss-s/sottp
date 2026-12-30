@@ -47,6 +47,8 @@ import net.delosss.home.iptv.MainViewModel
 import net.delosss.home.iptv.R
 import net.delosss.home.iptv.core.data.Channel
 import net.delosss.home.iptv.player.ChannelVideoView
+import net.delosss.home.iptv.player.Decoder
+import net.delosss.home.iptv.player.Details
 import net.delosss.home.iptv.player.PlaybackState
 import net.delosss.home.iptv.player.Problem
 
@@ -111,15 +113,14 @@ fun PlayerScreen(vm: MainViewModel) {
         AndroidView(
             factory = ::ChannelVideoView,
             modifier = Modifier.fillMaxSize(),
-            onRelease = { it.attach(null) },
+            onRelease = { it.detach(vm.player) },
             update = { it.attach(vm.player) },
         )
         if (failed != null) {
             ProblemCard(
                 failed,
                 channel,
-                onRetry = vm::replay,
-                onNext = { vm.zap(1) },
+                vm,
                 Modifier.align(Alignment.Center),
             )
         }
@@ -129,13 +130,13 @@ fun PlayerScreen(vm: MainViewModel) {
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            if (channel != null) ChannelPanel(channel, connecting = !playing)
+            if (channel != null) ChannelPanel(channel, state)
         }
     }
 }
 
 @Composable
-private fun ChannelPanel(channel: Channel, connecting: Boolean) {
+private fun ChannelPanel(channel: Channel, state: PlaybackState) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier
@@ -158,9 +159,19 @@ private fun ChannelPanel(channel: Channel, connecting: Boolean) {
                 Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
         }
-        if (connecting) {
+        val status = when (state) {
+            is PlaybackState.Connecting -> when (state.decoder) {
+                Decoder.Hardware -> R.string.connecting
+                Decoder.Software -> R.string.connecting_software
+                Decoder.Vlc -> R.string.connecting_vlc
+            }
+            PlaybackState.Buffering -> R.string.buffering
+            PlaybackState.Reconnecting -> R.string.reconnecting
+            else -> null
+        }
+        if (status != null) {
             Text(
-                stringResource(R.string.connecting),
+                stringResource(status),
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyLarge,
             )
@@ -168,14 +179,9 @@ private fun ChannelPanel(channel: Channel, connecting: Boolean) {
     }
 }
 
+/** What went wrong and the button that is most likely to help, then the other ways out. */
 @Composable
-private fun ProblemCard(
-    failed: PlaybackState.Failed,
-    channel: Channel?,
-    onRetry: () -> Unit,
-    onNext: () -> Unit,
-    modifier: Modifier,
-) {
+private fun ProblemCard(failed: PlaybackState.Failed, channel: Channel?, vm: MainViewModel, modifier: Modifier) {
     val (title, text) = when (failed.problem) {
         Problem.Forbidden -> R.string.channel_forbidden to R.string.channel_forbidden_text
         Problem.NotFound -> R.string.channel_not_found to R.string.channel_not_found_text
@@ -184,15 +190,28 @@ private fun ProblemCard(
         Problem.NoPicture -> R.string.channel_no_picture to R.string.channel_no_picture_text
         Problem.NoData -> R.string.channel_no_data to R.string.channel_no_data_text
     }
-    // Trying again helps with a bad network, not with a channel that is gone.
-    val nextFirst = failed.problem == Problem.NotFound || failed.problem == Problem.NoData
+    val playlistId = vm.library.collectAsStateWithLifecycle().value?.current?.id
+    val refreshing = vm.refreshing != null
+    val retry = stringResource(R.string.retry) to vm::replay
+    val next = stringResource(R.string.next_channel) to { vm.zap(1) }
+    val actions: List<Pair<String, () -> Unit>> = when (failed.problem) {
+        Problem.Forbidden -> listOf(
+            stringResource(if (refreshing) R.string.refreshing else R.string.refresh_playlist) to vm::refreshAndReplay,
+            next,
+        )
+        Problem.NoPicture ->
+            listOf(stringResource(R.string.another_decoder) to { vm.tryAnotherDecoder(failed.details.tried) }, next)
+        Problem.NotFound, Problem.NoData -> listOf(next, retry)
+        Problem.ServerError, Problem.Unreachable -> listOf(retry, next)
+    }
     val colors = MaterialTheme.colorScheme
+    var showDetails by remember(failed) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(failed) { focus.requestWhenReady() }
 
     Column(
         modifier
-            .widthIn(max = 600.dp)
+            .widthIn(max = 640.dp)
             .background(colors.surfaceVariant, MaterialTheme.shapes.large)
             .padding(32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -208,18 +227,39 @@ private fun ProblemCard(
         }
         Text(stringResource(title), style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(text), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-        failed.httpCode?.let {
+        if (failed.problem == Problem.Forbidden) {
+            vm.refreshFailed?.takeIf { it.first == playlistId }?.let { (_, error) ->
+                Text(errorText(error), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        if (showDetails) DetailsText(failed.details)
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            actions.forEachIndexed { index, (label, action) ->
+                ActionButton(label, action, if (index == 0) Modifier.focusRequester(focus) else Modifier)
+            }
+            ActionButton(stringResource(R.string.details), { showDetails = !showDetails }, selected = showDetails)
+        }
+    }
+}
+
+@Composable
+private fun DetailsText(details: Details) {
+    val unknown = stringResource(R.string.unknown)
+    val stream = details.stream
+    val lines = listOf(
+        R.string.details_code to (listOfNotNull(details.httpCode?.toString(), details.error).joinToString(" ")),
+        R.string.details_video to stream.video.orEmpty(),
+        R.string.details_size to (if (stream.width > 0) "${stream.width} × ${stream.height}" else ""),
+        R.string.details_audio to stream.audio.orEmpty(),
+        R.string.details_tried to details.tried.map { stringResource(it.label) }.joinToString(", "),
+    )
+    Column {
+        lines.forEach { (label, value) ->
             Text(
-                stringResource(R.string.http_code, it),
-                color = colors.onSurfaceVariant,
+                stringResource(label, value.ifEmpty { unknown }),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
-        }
-        val actions = listOf(R.string.retry to onRetry, R.string.next_channel to onNext)
-            .let { if (nextFirst) it.reversed() else it }
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ActionButton(stringResource(actions[0].first), actions[0].second, Modifier.focusRequester(focus))
-            ActionButton(stringResource(actions[1].first), actions[1].second)
         }
     }
 }

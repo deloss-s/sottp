@@ -1,16 +1,21 @@
-<!-- "sottp" in round strokes, next to a play mark. -->
+<!-- The icon and "sottp" in round strokes. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="320dp" android:height="180dp"
     android:viewportWidth="320" android:viewportHeight="180">
-    <path android:fillColor="@color/brand" android:pathData="M0,0h320v180h-320z" />
-    <path android:fillColor="@color/on_brand"
-        android:pathData="M58,58h28a20,20 0,0 1,20 20v24a20,20 0,0 1,-20 20h-28a20,20 0,0 1,-20 -20v-24a20,20 0,0 1,20 -20z" />
-    <path android:fillColor="@color/brand" android:strokeColor="@color/brand" android:strokeWidth="6" android:strokeLineJoin="round"
-        android:pathData="M65,79v22l18,-11z" />
-    <path android:strokeColor="@color/on_brand" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round"
+    <path android:pathData="M0,0h320v180h-320z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="0" android:endX="320" android:endY="180"><item android:offset="0" android:color="#4B2FA8" /><item android:offset="0.55" android:color="#2A1766" /><item android:offset="1" android:color="#120A2E" /></gradient></aapt:attr></path>
+    <group android:translateX="-14" android:translateY="9" android:scaleX="1.5" android:scaleY="1.5">
+    <path android:pathData="M79.44,54.00C79.44,55.15 79.89,56.22 80.24,57.45C80.60,58.69 81.38,60.07 81.56,61.38C81.74,62.69 81.79,64.17 81.31,65.31C80.84,66.46 79.76,67.47 78.71,68.27C77.66,69.07 76.12,69.49 75.00,70.11C73.88,70.73 72.80,71.17 71.99,71.99C71.17,72.80 70.73,73.88 70.11,75.00C69.49,76.12 69.07,77.66 68.27,78.71C67.47,79.76 66.46,80.84 65.31,81.31C64.17,81.79 62.69,81.74 61.38,81.56C60.07,81.38 58.69,80.60 57.45,80.24C56.22,79.89 55.15,79.44 54.00,79.44C52.85,79.44 51.78,79.89 50.55,80.24C49.31,80.60 47.93,81.38 46.62,81.56C45.31,81.74 43.83,81.79 42.69,81.31C41.54,80.84 40.53,79.76 39.73,78.71C38.93,77.66 38.51,76.12 37.89,75.00C37.27,73.88 36.83,72.80 36.01,71.99C35.20,71.17 34.12,70.73 33.00,70.11C31.88,69.49 30.34,69.07 29.29,68.27C28.24,67.47 27.16,66.46 26.69,65.31C26.21,64.17 26.26,62.69 26.44,61.38C26.62,60.07 27.40,58.69 27.76,57.45C28.11,56.22 28.56,55.15 28.56,54.00C28.56,52.85 28.11,51.78 27.76,50.55C27.40,49.31 26.62,47.93 26.44,46.62C26.26,45.31 26.21,43.83 26.69,42.69C27.16,41.54 28.24,40.53 29.29,39.73C30.34,38.93 31.88,38.51 33.00,37.89C34.12,37.27 35.20,36.83 36.01,36.01C36.83,35.20 37.27,34.12 37.89,33.00C38.51,31.88 38.93,30.34 39.73,29.29C40.53,28.24 41.54,27.16 42.69,26.69C43.83,26.21 45.31,26.26 46.62,26.44C47.93,26.62 49.31,27.40 50.55,27.76C51.78,28.11 52.85,28.56 54.00,28.56C55.15,28.56 56.22,28.11 57.45,27.76C58.69,27.40 60.07,26.62 61.38,26.44C62.69,26.26 64.17,26.21 65.31,26.69C66.46,27.16 67.47,28.24 68.27,29.29C69.07,30.34 69.49,31.88 70.11,33.00C70.73,34.12 71.17,35.20 71.99,36.01C72.80,36.83 73.88,37.27 75.00,37.89C76.12,38.51 77.66,38.93 78.71,39.73C79.76,40.53 80.84,41.54 81.31,42.69C81.79,43.83 81.74,45.31 81.56,46.62C81.38,47.93 80.60,49.31 80.24,50.55C79.89,51.78 79.44,52.85 79.44,54.00Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="32" android:startY="30" android:endX="78" android:endY="80"><item android:offset="0" android:color="#F3E8FF" /><item android:offset="0.5" android:color="#C3A6FF" /><item android:offset="1" android:color="#FF8FC7" /></gradient></aapt:attr></path>
+    <path android:fillColor="#24125C" android:strokeColor="#24125C" android:strokeWidth="6" android:strokeLineJoin="round" android:pathData="M48,43.5v21l17.5,-10.5Z" />
+    <path android:fillColor="#2F1B75" android:pathData="M65.9,33.5a8.6,8.6 0,1 0,17.2,0a8.6,8.6 0,1 0,-17.2,0Z" />
+    <path android:fillColor="#FF5C7A" android:pathData="M68.9,33.5a5.6,5.6 0,1 0,11.2,0a5.6,5.6 0,1 0,-11.2,0Z" />
+    </group>
+    <group android:translateX="0">
+    <path android:strokeColor="#F3E8FF" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round"
         android:pathData="M150,81c-3,-5 -20,-6 -20,2c0,10 21,4 21,15c0,9 -18,9 -22,2
             M167,91a13,14 0,1 0,26 0a13,14 0,1 0,-26 0
             M213,64v32q0,9 9,9 M205,78h17
             M239,64v32q0,9 9,9 M231,78h17
             M262,78v46 M262,91a12.5,14 0,1 0,25 0a12.5,14 0,1 0,-25 0" />
+    </group>
 </vector>

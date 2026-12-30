@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import net.delosss.home.iptv.BuildConfig
@@ -55,6 +56,7 @@ import net.delosss.home.iptv.R
 import net.delosss.home.iptv.Screen
 import net.delosss.home.iptv.core.data.Playlist
 import net.delosss.home.iptv.core.playlist.PlaylistException
+import net.delosss.home.iptv.player.Decoder
 
 /** The first start: one thing to do. */
 @Composable
@@ -215,6 +217,7 @@ fun SettingsScreen(vm: MainViewModel, library: Library) {
         items(library.playlists, key = { it.id }) { playlist ->
             PlaylistCard(vm, playlist, inUse = playlist.id == library.current?.id)
         }
+        item { DecoderChoice(vm) }
         item {
             Text(
                 stringResource(R.string.version, BuildConfig.VERSION_NAME),
@@ -222,6 +225,25 @@ fun SettingsScreen(vm: MainViewModel, library: Library) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
+        }
+    }
+}
+
+@Composable
+private fun DecoderChoice(vm: MainViewModel) {
+    val picked by vm.decoder.collectAsStateWithLifecycle()
+    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.decoder), style = MaterialTheme.typography.headlineMedium)
+        Text(
+            stringResource(R.string.decoder_text),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ActionButton(stringResource(R.string.decoder_auto), { vm.setDecoder(null) }, selected = picked == null)
+            Decoder.entries.forEach { decoder ->
+                ActionButton(stringResource(decoder.label), { vm.setDecoder(decoder) }, selected = picked == decoder)
+            }
         }
     }
 }
@@ -271,7 +293,7 @@ private fun PlaylistCard(vm: MainViewModel, playlist: Playlist, inUse: Boolean) 
 private fun channelCount(count: Int) = pluralStringResource(R.plurals.channels, count, count)
 
 @Composable
-private fun errorText(error: PlaylistException?): String = when (error) {
+fun errorText(error: PlaylistException?): String = when (error) {
     null -> stringResource(R.string.error_storage)
     is PlaylistException.BadLink -> stringResource(R.string.error_bad_link)
     is PlaylistException.Http -> stringResource(

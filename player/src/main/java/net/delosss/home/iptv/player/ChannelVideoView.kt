@@ -1,28 +1,24 @@
 package net.delosss.home.iptv.player
 
 import android.content.Context
+import android.view.View
 import android.widget.FrameLayout
-import androidx.annotation.OptIn
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.PlayerView
 
 /** The picture and the subtitles, with no controls: the app draws those. Keeps the screen on. */
-@OptIn(UnstableApi::class)
 class ChannelVideoView(context: Context) : FrameLayout(context) {
-    private val view = PlayerView(context).apply {
-        useController = false
-        isFocusable = false
-        descendantFocusability = FOCUS_BLOCK_DESCENDANTS
-    }
-
     init {
         keepScreenOn = true
         isFocusable = false
         descendantFocusability = FOCUS_BLOCK_DESCENDANTS
-        addView(view)
     }
 
-    fun attach(player: ChannelPlayer?) {
-        view.player = player?.exo
+    fun attach(player: ChannelPlayer) = player.attach(this)
+
+    fun detach(player: ChannelPlayer) = player.detach(this)
+
+    /** Each engine draws in a view of its own kind. */
+    internal fun show(engineView: View?) {
+        removeAllViews()
+        if (engineView != null) addView(engineView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 }

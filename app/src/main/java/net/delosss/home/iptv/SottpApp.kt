@@ -11,11 +11,18 @@ import coil3.request.crossfade
 import net.delosss.home.iptv.core.createHttpClient
 import net.delosss.home.iptv.core.data.PlaylistRepository
 import net.delosss.home.iptv.core.data.Settings
+import net.delosss.home.iptv.player.ChannelPlayer
 
 class SottpApp : Application(), SingletonImageLoader.Factory {
-    val http by lazy { createHttpClient("sottp/${BuildConfig.VERSION_NAME}") }
+    val userAgent = "sottp/${BuildConfig.VERSION_NAME}"
+    val http by lazy { createHttpClient(userAgent) }
     val playlists by lazy { PlaylistRepository(this, http) }
     val settings by lazy { Settings(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        ChannelPlayer.prepare(this)
+    }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
         .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }

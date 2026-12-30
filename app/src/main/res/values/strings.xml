@@ -44,17 +44,37 @@
     <string name="retry">Retry</string>
     <string name="next_channel">Next channel</string>
     <string name="connecting">Connecting…</string>
+    <string name="connecting_software">Trying the software decoder…</string>
+    <string name="connecting_vlc">Trying VLC…</string>
+    <string name="buffering">Buffering…</string>
+    <string name="reconnecting">Reconnecting…</string>
+
+    <string name="decoder">Decoder</string>
+    <string name="decoder_text">Auto tries them in turn and remembers what worked for each channel. Choose Auto again to make it forget.</string>
+    <string name="decoder_auto">Auto</string>
+    <string name="decoder_hardware">Hardware</string>
+    <string name="decoder_software">Software</string>
+    <string name="decoder_vlc">VLC</string>
+
+    <string name="refresh_playlist">Refresh playlist</string>
+    <string name="another_decoder">Try another decoder</string>
+    <string name="details">Details</string>
+    <string name="unknown">unknown</string>
+    <string name="details_code">Error: %s</string>
+    <string name="details_video">Video: %s</string>
+    <string name="details_size">Size: %s</string>
+    <string name="details_audio">Audio: %s</string>
+    <string name="details_tried">Tried: %s</string>
     <string name="channel_forbidden">The server refuses access</string>
     <string name="channel_forbidden_text">The subscription may be over, the channel may need another User-Agent, or a VPN is in the way.</string>
     <string name="channel_not_found">This channel no longer exists</string>
-    <string name="channel_not_found_text">Refresh the playlist in Settings: the address may have changed.</string>
+    <string name="channel_not_found_text">Its address may have changed: refreshing the playlist in Settings can help.</string>
     <string name="channel_server_error">The server answered with an error</string>
     <string name="channel_server_error_text">Try again a little later.</string>
     <string name="channel_unreachable">The server does not respond</string>
     <string name="channel_unreachable_text">Check the network, then try again.</string>
     <string name="channel_no_picture">The TV cannot show this video</string>
-    <string name="channel_no_picture_text">The channel sends video the TV did not manage to decode.</string>
+    <string name="channel_no_picture_text">There may be sound, but no decoder managed to show a picture.</string>
     <string name="channel_no_data">Nothing is on air</string>
     <string name="channel_no_data_text">The channel opened, but there is nothing to play in it.</string>
-    <string name="http_code">Code %d</string>
 </resources>

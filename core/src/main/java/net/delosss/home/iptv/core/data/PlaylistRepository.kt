@@ -1,6 +1,7 @@
 package net.delosss.home.iptv.core.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import androidx.room.withTransaction
 import java.io.IOException
@@ -17,7 +18,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 
 /** Where a channel plays from. */
-class Stream(val url: String, val headers: Map<String, String>)
+class Stream(
+    val url: String,
+    val headers: Map<String, String>,
+    /** The decoder that worked last time, as given to [PlaylistRepository.rememberDecoder]. */
+    val decoder: String?,
+    internal val playlistId: Long,
+    internal val name: String,
+)
 
 class PlaylistRepository(context: Context, http: OkHttpClient) {
     private val db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "sottp.db").build()
@@ -32,8 +40,18 @@ class PlaylistRepository(context: Context, http: OkHttpClient) {
     suspend fun stream(channelId: Long): Stream? = dao.stream(channelId)?.let { row ->
         val headers = row.headers.lineSequence().filter { ": " in it }
             .associate { it.substringBefore(": ") to it.substringAfter(": ") }
-        Stream(row.url, headers)
+        Stream(row.url, headers, row.decoder, row.playlistId, row.name)
     }
+
+    suspend fun rememberDecoder(stream: Stream, decoder: String) {
+        try {
+            dao.remember(DecoderRow(stream.playlistId, stream.name, decoder))
+        } catch (_: SQLiteConstraintException) {
+            // The playlist was deleted meanwhile.
+        }
+    }
+
+    suspend fun forgetDecoders() = dao.forgetDecoders()
 
     /** Downloads the playlist and saves it only if there are channels in it. Throws [PlaylistException]. */
     suspend fun add(link: String, name: String): Playlist = withContext(Dispatchers.IO) {

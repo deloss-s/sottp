@@ -44,6 +44,9 @@ android {
         }
     }
 
+    // libVLC is about 45 MB for each processor type; packed, the APK is half the size.
+    packaging { jniLibs { useLegacyPackaging = true } }
+
     buildFeatures {
         compose = true
         buildConfig = true

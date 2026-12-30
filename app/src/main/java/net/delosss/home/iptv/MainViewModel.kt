@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -26,6 +27,8 @@ import net.delosss.home.iptv.core.data.Channel
 import net.delosss.home.iptv.core.data.Playlist
 import net.delosss.home.iptv.core.playlist.PlaylistException
 import net.delosss.home.iptv.player.ChannelPlayer
+import net.delosss.home.iptv.player.Decoder
+import net.delosss.home.iptv.player.PlayRequest
 
 enum class Screen { Live, Settings, AddPlaylist, Player }
 
@@ -47,11 +50,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val sottp = app as SottpApp
     private val repository = sottp.playlists
     private val settings = sottp.settings
-    private val playerHolder = lazy { ChannelPlayer(app, sottp.http) }
+    private val playerHolder = lazy { ChannelPlayer(app, sottp.http, sottp.userAgent) }
     val player: ChannelPlayer by playerHolder
 
     /** Null until the database has answered. */
     val library: StateFlow<Library?> = library().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The decoder picked in Settings; null is automatic. */
+    val decoder: StateFlow<Decoder?> = settings.decoder.map(::decoderByName)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     var screen by mutableStateOf(Screen.Live)
         private set
@@ -140,18 +147,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         channel?.let(::open)
     }
 
+    /** Goes through all the decoders again, starting after the last of [tried], whatever Settings say. */
+    fun tryAnotherDecoder(tried: List<Decoder>) {
+        val all = Decoder.entries
+        val start = (tried.lastOrNull()?.ordinal ?: -1) + 1
+        channel?.let { open(it, all.indices.map { index -> all[(start + index) % all.size] }) }
+    }
+
+    /** For a channel the server refuses: its address in the playlist may have changed. */
+    fun refreshAndReplay() {
+        val playlist = library.value?.current ?: return
+        refreshPlaylist(playlist.id) { if (screen == Screen.Player) replay() }
+    }
+
     fun zap(step: Int) {
         if (zapList.isEmpty()) return
         val index = zapList.indexOfFirst { it.id == channel?.id }
         open(zapList[(index + step).mod(zapList.size)])
     }
 
-    private fun open(next: Channel) {
+    private fun open(next: Channel, decoders: List<Decoder>? = null) {
         channel = next
         openJob?.cancel()
         openJob = viewModelScope.launch {
             val stream = repository.stream(next.id) ?: return@launch
-            player.play(stream.url, stream.headers)
+            val manual = decoderByName(settings.decoder.first())
+            val remembered = decoderByName(stream.decoder)
+            val order = decoders
+                ?: manual?.let(::listOf)
+                ?: (listOfNotNull(remembered) + Decoder.entries).distinct()
+            player.play(
+                PlayRequest(stream.url, stream.headers, order) { worked ->
+                    if (manual == null && worked != (remembered ?: Decoder.Hardware)) {
+                        viewModelScope.launch { repository.rememberDecoder(stream, worked.name) }
+                    }
+                },
+            )
             settings.setChannel(next.id)
         }
     }
@@ -215,15 +246,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settings.setPlaylist(id) }
     }
 
-    fun refreshPlaylist(id: Long) {
+    /** Null is automatic; picking it again makes it forget what worked before. */
+    fun setDecoder(next: Decoder?) {
+        viewModelScope.launch {
+            settings.setDecoder(next?.name)
+            if (next == null) repository.forgetDecoders()
+        }
+    }
+
+    private fun decoderByName(name: String?) = Decoder.entries.find { it.name == name }
+
+    fun refreshPlaylist(id: Long, onDone: () -> Unit = {}) {
         if (refreshing != null) return
         refreshing = id
         refreshFailed = null
         viewModelScope.launch {
             val result = attempt { repository.refresh(id) }
-            if (result is LoadState.Failed) refreshFailed = id to result.error
             refreshing = null
+            if (result is LoadState.Failed) {
+                refreshFailed = id to result.error
+            } else {
+                if (library.value?.current?.id == id) findAgain(id)
+                onDone()
+            }
         }
+    }
+
+    /** A refresh gives the channels new ids: finds the current one, its group and its neighbours again. */
+    private suspend fun findAgain(playlistId: Long) {
+        val channels = repository.channels(playlistId).first()
+        if (group != null && channels.none { it.group == group }) group = null
+        val old = channel ?: return
+        channel = channels.filter { it.name == old.name }.minByOrNull { abs(it.number - old.number) }
+        zapList = channels.filter { group == null || it.group == group }
     }
 
     fun deletePlaylist(id: Long) {

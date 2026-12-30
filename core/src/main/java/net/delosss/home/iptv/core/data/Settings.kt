@@ -5,6 +5,7 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -21,6 +22,13 @@ class Settings(context: Context) {
     /** The channel that was watched last. */
     val channelId: Flow<Long?> = store.data.map { it[CHANNEL] }.distinctUntilChanged()
 
+    /** The decoder picked by hand for every channel; null is automatic. */
+    val decoder: Flow<String?> = store.data.map { it[DECODER] }.distinctUntilChanged()
+
+    suspend fun setDecoder(name: String?) {
+        store.edit { if (name == null) it.remove(DECODER) else it[DECODER] = name }
+    }
+
     suspend fun setPlaylist(id: Long) {
         store.edit { it[PLAYLIST] = id }
     }
@@ -31,6 +39,7 @@ class Settings(context: Context) {
 
     private companion object {
         val PLAYLIST = longPreferencesKey("playlist")
+        val DECODER = stringPreferencesKey("decoder")
         val CHANNEL = longPreferencesKey("channel")
     }
 }

@@ -1,212 +1,242 @@
 package net.delosss.home.iptv.player
 
 import android.content.Context
-import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-import androidx.annotation.OptIn
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.Tracks
-import androidx.media3.common.util.Log
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.TransferListener
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
-import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.extractor.DefaultExtractorsFactory
-import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 
-/** Plays one channel at a time with Media3 and reports what the viewer really gets. Main thread only. */
-@OptIn(UnstableApi::class)
-class ChannelPlayer(private val context: Context, http: OkHttpClient) {
+/**
+ * Plays one channel at a time and reports what the viewer really gets. A channel works once its first frame is on
+ * screen; until then the decoders are tried in turn. Once it has played, a break is met by opening it again.
+ * Main thread only.
+ */
+class ChannelPlayer(private val context: Context, http: OkHttpClient, private val userAgent: String) {
     private val http = http.newBuilder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .build()
-    private val handler = Handler(Looper.getMainLooper())
+    private val scope = MainScope()
     private val _state = MutableStateFlow<PlaybackState>(PlaybackState.Idle)
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
-    internal val exo: ExoPlayer
+    private var engine: Engine? = null
+    private var engineDecoder: Decoder? = null
+    private var view: ChannelVideoView? = null
     private var session: Session? = null
 
-    init {
-        // Media3 writes errors to the system log, and an address there may hold a personal key.
-        Log.setLogLevel(Log.LOG_LEVEL_OFF)
-        val audio = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .build()
-        exo = ExoPlayer.Builder(context)
-            .setAudioAttributes(audio, true)
-            .setHandleAudioBecomingNoisy(true)
-            .build()
-        exo.addListener(Events())
+    /** The one thing being waited for: the first frame, new data, or the moment to reconnect. */
+    private var waiting: Job? = null
+    private var stable: Job? = null
+
+    private class Session(val request: PlayRequest, val decoders: List<Decoder>) {
+        var index = 0
+        val decoder get() = decoders[index]
+        val tried = mutableListOf<Decoder>()
+
+        /** The current decoder has shown a picture at least once. */
+        var worked = false
+
+        /** There is a picture since the last opening. */
+        var shown = false
+        var reconnects = 0
+        var firstFault: Fault? = null
+        var info = StreamInfo()
     }
 
-    /** What is known about the channel being opened. */
-    private class Session(val url: String, val headers: Map<String, String>, val asHls: Boolean) {
-        /** The server answered, so silence after that is the stream's fault. Set on a loader thread. */
-        @Volatile var answered = false
-        var started = false
+    fun play(request: PlayRequest) {
+        val scheme = request.url.substringBefore("://").lowercase()
+        val decoders = if (scheme in MEDIA3_SCHEMES) request.decoders else listOf(Decoder.Vlc)
+        engine?.let { old ->
+            old.stop()
+            // libVLC's view keeps the last frame, which must not stay behind the next channel.
+            if (engineDecoder == Decoder.Vlc) view?.let { it.show(old.createView(it.context)) }
+        }
+        session = Session(request, decoders).also(::open)
     }
-
-    fun play(url: String, headers: Map<String, String>) = open(Session(url, headers, asHls = false))
 
     fun stop() {
-        handler.removeCallbacksAndMessages(null)
         session = null
-        exo.stop()
-        exo.clearMediaItems()
+        cancelTimers()
+        engine?.stop()
         _state.value = PlaybackState.Idle
     }
 
     fun release() {
         stop()
-        exo.release()
+        releaseEngine()
+        scope.cancel()
     }
 
-    private fun open(next: Session) {
-        handler.removeCallbacksAndMessages(null)
-        session = next
-        _state.value = PlaybackState.Connecting
-        exo.setMediaSource(source(next))
-        exo.prepare()
-        exo.playWhenReady = true
-        handler.postDelayed({ onTimeout(next) }, START_TIMEOUT_MS)
+    internal fun attach(next: ChannelVideoView) {
+        if (view === next) return
+        view = next
+        engine?.let { next.show(it.createView(next.context)) }
     }
 
-    private fun source(session: Session): MediaSource {
-        val httpSource = OkHttpDataSource.Factory(http).setDefaultRequestProperties(session.headers)
-        val data = DefaultDataSource.Factory(context, httpSource).setTransferListener(Answered(session))
-        // Broadcast streams often have neither key frames of the usual kind nor access unit marks.
-        val tsFlags = DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
-        val item = MediaItem.Builder().setUri(Uri.parse(session.url))
-        if (session.asHls) {
-            return HlsMediaSource.Factory(data)
-                .setExtractorFactory(DefaultHlsExtractorFactory(tsFlags, true))
-                .createMediaSource(item.setMimeType(MimeTypes.APPLICATION_M3U8).build())
+    internal fun detach(old: ChannelVideoView) {
+        if (view !== old) return
+        view = null
+        engine?.dropView()
+        old.show(null)
+    }
+
+    private fun open(current: Session) {
+        cancelTimers()
+        current.shown = false
+        if (current.decoder !in current.tried) current.tried += current.decoder
+        if (_state.value != PlaybackState.Reconnecting || !current.worked) {
+            _state.value = PlaybackState.Connecting(current.decoder)
         }
-        return DefaultMediaSourceFactory(data, DefaultExtractorsFactory().setTsExtractorFlags(tsFlags))
-            .createMediaSource(item.build())
+        engineFor(current.decoder).open(current.request.url, current.request.headers)
+        waiting = scope.launch {
+            withTimeoutOrNull(BEGIN_TIMEOUT_MS) { engine?.awaitBegun() }
+            delay(START_TIMEOUT_MS)
+            val fault = engine?.diagnose()
+            if (fault != null && session === current && !current.shown) {
+                onFault(current, if (fault.error == null) fault.copy(error = "TIMEOUT") else fault)
+            }
+        }
     }
 
-    private fun started(session: Session) {
-        session.started = true
-        handler.removeCallbacksAndMessages(null)
-        _state.value = PlaybackState.Playing
+    private fun engineFor(decoder: Decoder): Engine {
+        engine?.let { if (engineDecoder == decoder) return it }
+        releaseEngine()
+        val events = Events()
+        val next = when (decoder) {
+            Decoder.Vlc -> VlcEngine(context, http, userAgent, events)
+            else -> Media3Engine(context, http, software = decoder == Decoder.Software, events)
+        }
+        events.engine = next
+        engine = next
+        engineDecoder = decoder
+        view?.let { it.show(next.createView(it.context)) }
+        return next
     }
 
-    private fun fail(problem: Problem, httpCode: Int? = null) {
-        handler.removeCallbacksAndMessages(null)
+    private fun releaseEngine() {
+        view?.show(null)
+        engine?.release()
+        engine = null
+        engineDecoder = null
+    }
+
+    private fun cancelTimers() {
+        waiting?.cancel()
+        stable?.cancel()
+    }
+
+    private fun onFault(current: Session, fault: Fault) {
+        cancelTimers()
+        val engine = engine ?: return
+        current.info = engine.info().orElse(current.info)
+        engine.stop()
+
+        // A refusal right after opening is final; in the middle of watching it may be one lost piece.
+        val refused = fault.httpCode in FINAL_CODES && !current.shown
+        if (refused || fault.finished) return fail(current, fault)
+
+        if (current.worked) {
+            if (current.reconnects < RECONNECT_DELAYS_MS.size) {
+                val pause = RECONNECT_DELAYS_MS[current.reconnects++]
+                _state.value = PlaybackState.Reconnecting
+                waiting = scope.launch {
+                    delay(pause)
+                    open(current)
+                }
+                return
+            }
+        }
+        if (fault.remedy == Remedy.None) return fail(current, fault)
+
+        // The first engine's word is kept for the message: libVLC, the last one, knows the least.
+        if (current.firstFault == null) current.firstFault = fault
+        val next = (current.index + 1 until current.decoders.size).firstOrNull { index ->
+            // If Media3 does not understand the stream, its other decoder will not either.
+            fault.remedy != Remedy.OtherEngine || current.decoders[index] == Decoder.Vlc
+        } ?: return fail(current, current.firstFault ?: fault)
+        current.index = next
+        current.worked = false
+        current.reconnects = 0
+        open(current)
+    }
+
+    private fun fail(current: Session, fault: Fault) {
+        cancelTimers()
         session = null
-        exo.stop()
-        _state.value = PlaybackState.Failed(problem, httpCode)
-    }
-
-    private fun onTimeout(timedOut: Session) {
-        if (session !== timedOut || timedOut.started) return
-        fail(
-            when {
-                // The data is there and still no frame: the decoder's fault. Still loading: the network's.
-                exo.currentTracks.containsType(C.TRACK_TYPE_VIDEO) ->
-                    if (exo.playbackState == Player.STATE_READY) Problem.NoPicture else Problem.Unreachable
-                timedOut.answered -> Problem.NoData
-                else -> Problem.Unreachable
-            },
+        _state.value = PlaybackState.Failed(
+            fault.problem,
+            Details(fault.httpCode, fault.error, current.tried.toList(), current.info),
         )
     }
 
-    private inner class Events : Player.Listener {
-        override fun onRenderedFirstFrame() {
-            session?.takeIf { !it.started }?.let(::started)
-        }
+    private inner class Events : Engine.Listener {
+        lateinit var engine: Engine
 
-        override fun onTracksChanged(tracks: Tracks) {
-            val hasVideo = tracks.containsType(C.TRACK_TYPE_VIDEO)
-            if (session != null && hasVideo && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) {
-                fail(Problem.NoPicture)
+        /** Null if the event is from an engine that is no longer in use. */
+        private fun current(): Session? = session?.takeIf { this@ChannelPlayer.engine === engine }
+
+        override fun onShown() {
+            val current = current() ?: return
+            cancelTimers()
+            current.shown = true
+            _state.value = PlaybackState.Playing
+            if (!current.worked) {
+                current.worked = true
+                current.request.onWorked(current.decoder)
             }
+            startStable(current)
         }
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            // Radio has no frame to wait for.
-            val current = session ?: return
-            val tracks = exo.currentTracks
-            if (isPlaying && !current.started && !tracks.containsType(C.TRACK_TYPE_VIDEO) &&
-                tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
-            ) {
-                started(current)
-            }
-        }
-
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            val current = session ?: return
-            when (playbackState) {
-                Player.STATE_BUFFERING -> if (current.started) _state.value = PlaybackState.Buffering
-                Player.STATE_READY -> if (current.started) _state.value = PlaybackState.Playing
-                Player.STATE_ENDED -> fail(Problem.NoData)
+        override fun onBuffering() {
+            val current = current() ?: return
+            cancelTimers()
+            _state.value = PlaybackState.Buffering
+            waiting = scope.launch {
+                delay(STALL_TIMEOUT_MS)
+                onFault(current, Fault(Problem.Unreachable))
             }
         }
 
-        override fun onPlayerError(error: PlaybackException) {
-            val current = session ?: return
-            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                exo.seekToDefaultPosition()
-                exo.prepare()
-                return
-            }
-            // An HLS address without .m3u8 at the end is not recognised from the address alone.
-            if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED && !current.asHls &&
-                current.url.startsWith("http", ignoreCase = true)
-            ) {
-                open(Session(current.url, current.headers, asHls = true))
-                return
-            }
-            val code = generateSequence<Throwable>(error) { it.cause }
-                .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
-                .firstOrNull()?.responseCode
-            val problem = when {
-                code == 401 || code == 403 -> Problem.Forbidden
-                code == 404 || code == 410 -> Problem.NotFound
-                code != null -> Problem.ServerError
-                error.errorCode in 2000..2999 -> Problem.Unreachable
-                error.errorCode in 4000..7999 -> Problem.NoPicture
-                else -> Problem.NoData
-            }
-            fail(problem, code)
+        override fun onResumed() {
+            val current = current() ?: return
+            cancelTimers()
+            _state.value = PlaybackState.Playing
+            startStable(current)
+        }
+
+        override fun onFault(fault: Fault) {
+            current()?.let { onFault(it, fault) }
         }
     }
 
-    private class Answered(private val session: Session) : TransferListener {
-        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
-        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
-            session.answered = true
+    /** Only a stream that holds for a while gets its reconnects back, else a broken one would loop for ever. */
+    private fun startStable(current: Session) {
+        stable = scope.launch {
+            delay(STABLE_MS)
+            current.reconnects = 0
         }
-
-        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytes: Int) = Unit
-        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
     }
 
-    private companion object {
-        const val START_TIMEOUT_MS = 10_000L
+    companion object {
+        /** Call when the app starts: gets the slow first run of libVLC over with, in the background. */
+        fun prepare(context: Context) = VlcEngine.prepare(context.applicationContext)
+
+        private const val BEGIN_TIMEOUT_MS = 20_000L
+        private const val START_TIMEOUT_MS = 10_000L
+        private const val STALL_TIMEOUT_MS = 10_000L
+        private const val STABLE_MS = 30_000L
+        private val RECONNECT_DELAYS_MS = listOf(1_000L, 3_000L, 10_000L)
+        private val FINAL_CODES = setOf(401, 403, 404, 410)
+
+        /** libVLC takes the rest. */
+        private val MEDIA3_SCHEMES = setOf("http", "https", "rtsp", "rtmp", "udp")
     }
 }

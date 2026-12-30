@@ -1,10 +1,18 @@
+<div align="center">
+
+<img src="docs/icon.svg" width="140" alt="sottp icon">
+
 # sottp
 
-An IPTV player for Android TV: add a link to an m3u playlist, pick a channel, watch. No accounts, no ads, no
-analytics, no built-in channels.
+An IPTV player for Android TV: add a link to an m3u playlist, pick a channel, watch.<br>
+No accounts, no ads, no analytics, no built-in channels.
 
-Version 0.1 is the first stage: playlists, the channel list and playback with Media3. What comes next is in
-[SPEC.md](SPEC.md) (in Russian).
+<img src="docs/channels.jpg" width="49%" alt="Channel list"> <img src="docs/player.jpg" width="49%" alt="Player">
+
+</div>
+
+Version 0.2 has playlists, the channel list and playback that looks for a way to show the channel. What comes next
+is in [SPEC.md](SPEC.md) (in Russian).
 
 ## What works
 
@@ -12,8 +20,12 @@ Version 0.1 is the first stage: playlists, the channel list and playback with Me
 - m3u and m3u8 lists in UTF-8 or Windows-1251, plain or gzip. A link to a single HLS stream becomes one channel.
 - Groups, logos, channel numbers, `User-Agent` and `Referer` set by the playlist.
 - HLS, MPEG-TS, RTSP and RTMP, over `http://` too.
-- A channel counts as working when its first frame is on screen. If that takes over 10 seconds, or the server
-  refuses, the app says why.
+- A channel counts as working when its first frame is on screen. If there is none in 10 seconds, the next way is
+  tried: the hardware decoder, the software one, then libVLC. What worked is remembered for the channel. Settings can
+  fix one of them for all channels.
+- A stream that breaks off is opened again after 1, 3 and 10 seconds.
+- If nothing helps, the app says why, offers the button most likely to help, and shows the technical details.
+  Addresses are never shown or logged: they can hold a personal key.
 
 | Button | Watching | In the list |
 |---|---|---|
@@ -28,7 +40,7 @@ Android 8.0 or newer, 32-bit or 64-bit. Turn on Developer options and USB or wir
 with `adb connect <TV address>:<port>`, then:
 
 ```bash
-adb install -r installers/sottp-0.1.0-Android.apk
+adb install -r installers/sottp-0.2.0-Android.apk
 ```
 
 Or copy the APK to a USB stick and open it on the TV with a file manager.
@@ -71,11 +83,16 @@ It builds the APK on this Mac and uploads it to both servers as `v<version>`, th
 
 - Checked on an emulator only (Android 16, arm64). Not yet run on a real TV or as a 32-bit app.
 - RTSP, RTMP, Windows-1251 and gzip lists are written but have not been tried on real ones.
-- One decoder for now: if the TV cannot decode a channel, there is no fallback yet, and no automatic reconnect.
+- libVLC passes on only the `User-Agent` and `Referer` of a channel, no other headers. It decodes in software, so 4K
+  may be too much for the TV.
+- libVLC makes the APK large: about 43 MB.
 - Audio tracks, subtitles, favourites, search and adding by QR code or file are not there yet.
 - Playlist links are encrypted with a key from the Android Keystore. Channel addresses are stored in the app's
   private database as they are, so that lists of thousands of channels stay fast.
 
 ## Licenses
 
-Icons: [Material Symbols](https://github.com/google/material-design-icons), Apache License 2.0.
+- Playback: [Media3](https://github.com/androidx/media), Apache License 2.0, and
+  [libVLC](https://code.videolan.org/videolan/vlc-android), LGPL 2.1 or later.
+- Icons: [Material Symbols](https://github.com/google/material-design-icons), Apache License 2.0.
+- Screenshots: made-up channels; the picture is from *Big Buck Bunny*, © Blender Foundation, [CC BY 3.0](https://peach.blender.org/about/).
