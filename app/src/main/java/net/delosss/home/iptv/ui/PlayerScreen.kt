@@ -18,8 +18,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,8 +67,8 @@ private const val INFO_MS = 4000L
 private const val EXIT_MS = 2500L
 
 /**
- * The video, always. Everything else opens over it: OK the channels, Left the groups, Right what is on. The buttons
- * work as in OTT-play.
+ * The video, always: on the whole screen, or in the corner while a list is open. OK opens the channels, Left the
+ * groups, Right shows what is on. The buttons work as in OTT-play.
  */
 @Composable
 fun PlayerScreen(vm: MainViewModel, library: Library) {
@@ -112,6 +110,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
 
     BackHandler {
         when {
+            vm.menu == Menu.Channels -> vm.open(Menu.Groups)
             !watching -> vm.open(Menu.None)
             infoOpen && playing -> infoOpen = false
             exitArmed -> activity?.finish()
@@ -125,7 +124,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(if (watching) Color.Black else MaterialTheme.colorScheme.background)
             .onPreviewKeyEvent { event ->
                 if (event.code == heldKey) {
                     if (event.type == KeyEventType.KeyUp) heldKey = 0
@@ -169,7 +168,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
     ) {
         AndroidView(
             factory = ::ChannelVideoView,
-            modifier = Modifier.fillMaxSize(),
+            modifier = if (watching) Modifier.fillMaxSize() else PreviewPlace,
             onRelease = { it.detach(vm.player) },
             update = { it.attach(vm.player) },
         )
@@ -184,14 +183,8 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
         ) {
             if (channel != null) ChannelPanel(channel, state)
         }
-        AnimatedVisibility(
-            !watching,
-            enter = fadeIn() + slideInHorizontally { -it / 4 },
-            exit = fadeOut() + slideOutHorizontally { -it / 4 },
-        ) {
-            ChannelMenu(vm, library, onExit = { activity?.finish() })
-        }
-        if (exitArmed) {
+        if (!watching) ChannelMenu(vm, library, state, onExit = { activity?.finish() })
+        if (exitArmed && watching) {
             Text(
                 stringResource(R.string.exit_again),
                 Modifier
@@ -240,16 +233,7 @@ private fun ChannelPanel(channel: Channel, state: PlaybackState) {
                 Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
         }
-        val status = when (state) {
-            is PlaybackState.Connecting -> when (state.decoder) {
-                Decoder.Hardware -> R.string.connecting
-                Decoder.Software -> R.string.connecting_software
-                Decoder.Vlc -> R.string.connecting_vlc
-            }
-            PlaybackState.Buffering -> R.string.buffering
-            PlaybackState.Reconnecting -> R.string.reconnecting
-            else -> null
-        }
+        val status = state.status
         if (status != null) {
             Text(
                 stringResource(status),
@@ -263,13 +247,13 @@ private fun ChannelPanel(channel: Channel, state: PlaybackState) {
 /** What went wrong and the button that is most likely to help, then the other ways out. */
 @Composable
 private fun ProblemCard(failed: PlaybackState.Failed, channel: Channel?, vm: MainViewModel, modifier: Modifier) {
-    val (title, text) = when (failed.problem) {
-        Problem.Forbidden -> R.string.channel_forbidden to R.string.channel_forbidden_text
-        Problem.NotFound -> R.string.channel_not_found to R.string.channel_not_found_text
-        Problem.ServerError -> R.string.channel_server_error to R.string.channel_server_error_text
-        Problem.Unreachable -> R.string.channel_unreachable to R.string.channel_unreachable_text
-        Problem.NoPicture -> R.string.channel_no_picture to R.string.channel_no_picture_text
-        Problem.NoData -> R.string.channel_no_data to R.string.channel_no_data_text
+    val text = when (failed.problem) {
+        Problem.Forbidden -> R.string.channel_forbidden_text
+        Problem.NotFound -> R.string.channel_not_found_text
+        Problem.ServerError -> R.string.channel_server_error_text
+        Problem.Unreachable -> R.string.channel_unreachable_text
+        Problem.NoPicture -> R.string.channel_no_picture_text
+        Problem.NoData -> R.string.channel_no_data_text
     }
     val playlistId = vm.library.collectAsStateWithLifecycle().value?.current?.id
     val refreshing = vm.refreshing != null
@@ -306,7 +290,7 @@ private fun ProblemCard(failed: PlaybackState.Failed, channel: Channel?, vm: Mai
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(stringResource(title), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(failed.problem.title), style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(text), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
         if (failed.problem == Problem.Forbidden) {
             vm.refreshFailed?.takeIf { it.first == playlistId }?.let { (_, error) ->
@@ -345,3 +329,26 @@ private fun DetailsText(details: Details) {
         }
     }
 }
+
+/** What is going on while there is no picture yet. */
+val PlaybackState.status: Int?
+    get() = when (this) {
+        is PlaybackState.Connecting -> when (decoder) {
+            Decoder.Hardware -> R.string.connecting
+            Decoder.Software -> R.string.connecting_software
+            Decoder.Vlc -> R.string.connecting_vlc
+        }
+        PlaybackState.Buffering -> R.string.buffering
+        PlaybackState.Reconnecting -> R.string.reconnecting
+        else -> null
+    }
+
+val Problem.title: Int
+    get() = when (this) {
+        Problem.Forbidden -> R.string.channel_forbidden
+        Problem.NotFound -> R.string.channel_not_found
+        Problem.ServerError -> R.string.channel_server_error
+        Problem.Unreachable -> R.string.channel_unreachable
+        Problem.NoPicture -> R.string.channel_no_picture
+        Problem.NoData -> R.string.channel_no_data
+    }

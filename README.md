@@ -7,11 +7,11 @@
 An IPTV player for Android TV: add a link to an m3u playlist, pick a channel, watch.<br>
 No accounts, no ads, no analytics, no built-in channels.
 
-<img src="docs/channels.jpg" width="49%" alt="Groups and channels over the video"> <img src="docs/player.jpg" width="49%" alt="Player">
+<img src="docs/player.jpg" width="49%" alt="Player">
 
 </div>
 
-Version 0.3 has playlists, a channel menu over the video and playback that looks for a way to show the channel. What comes next
+Version 0.4 has playlists, a dense channel list with the video in the corner and playback that looks for a way to show the channel. What comes next
 is in [SPEC.md](SPEC.md) (in Russian).
 
 ## What works
@@ -29,8 +29,8 @@ is in [SPEC.md](SPEC.md) (in Russian).
 
 ## The remote
 
-The app starts with the last channel. Everything else opens over the video, and Left and Right move between the lists:
-main menu, groups, channels. The buttons work as in OTT-play.
+The app starts with the last channel. A list takes the whole screen and the video goes on in the corner. There is one
+list at a time, and Left and Right move between them: main menu, groups, channels. The buttons work as in OTT-play.
 
 | Button | Watching | In the menu |
 |---|---|---|
@@ -43,7 +43,7 @@ main menu, groups, channels. The buttons work as in OTT-play.
 | Menu or yellow | Main menu: playlists, settings, exit | Close it |
 | Blue | Open the groups | Close them |
 | Info | Show or hide what is on | |
-| Back | Hide what is on; twice to exit | Back to the video |
+| Back | Hide what is on; twice to exit | From the channels to the groups, then to the video |
 
 ## Install
 
@@ -51,7 +51,7 @@ Android 8.0 or newer, 32-bit or 64-bit. Turn on Developer options and USB or wir
 with `adb connect <TV address>:<port>`, then:
 
 ```bash
-adb install -r installers/sottp-0.3.0-Android.apk
+adb install -r installers/sottp-0.4.0-Android.apk
 ```
 
 Or copy the APK to a USB stick and open it on the TV with a file manager.
@@ -96,6 +96,7 @@ It builds the APK on this Mac and uploads it to GitHub as `v<version>`, then del
 - RTSP, RTMP, Windows-1251 and gzip lists are written but have not been tried on real ones.
 - libVLC passes on only the `User-Agent` and `Referer` of a channel, no other headers. It decodes in software, so 4K
   may be too much for the TV.
+- libVLC with the video in the corner has not been checked. In one test with libVLC a live channel did not start.
 - libVLC makes the APK large: about 43 MB.
 - TV guide and archive, which OTT-play opens with Right from the channels, are not there yet: Right closes the menu.
 - Audio tracks, subtitles, favourites, search and adding by QR code or file are not there yet.

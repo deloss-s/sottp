@@ -1,147 +1,244 @@
 package net.delosss.home.iptv.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import java.util.Date
+import kotlinx.coroutines.delay
 import net.delosss.home.iptv.Library
 import net.delosss.home.iptv.MainViewModel
 import net.delosss.home.iptv.Menu
 import net.delosss.home.iptv.R
 import net.delosss.home.iptv.Screen
 import net.delosss.home.iptv.core.data.Channel
+import net.delosss.home.iptv.player.PlaybackState
 
-/** Three lists side by side over the video: main menu, groups, channels. The remote moves between them. */
+// The lists are dense on purpose: about twenty channels at once matter more here than large text.
+private val RowText = TextStyle(fontSize = 14.sp, lineHeight = 18.sp)
+private val RowHeight = 21.dp
+private val EdgeX = 32.dp
+private val EdgeY = 18.dp
+private val HeaderHeight = 26.dp
+private val PreviewWidth = 336.dp
+private val PreviewHeight = 189.dp
+
+/** Where the video is while a list is open: [ChannelMenu] leaves this place free. */
+val PreviewPlace = Modifier.padding(start = EdgeX, top = EdgeY + HeaderHeight).size(PreviewWidth, PreviewHeight)
+
+/** One list at a time beside the video: main menu, groups or channels. */
 @Composable
-fun ChannelMenu(vm: MainViewModel, library: Library, onExit: () -> Unit) {
-    val counts = remember(library) { library.channels.groupingBy { it.group }.eachCount() }
-    val groups = remember(library) { listOf<String?>(null) + library.groups }
-    val channels = remember(library, vm.browsedGroup) { vm.visibleChannels(library, vm.browsedGroup) }
+fun ChannelMenu(vm: MainViewModel, library: Library, state: PlaybackState, onExit: () -> Unit) {
     val all = stringResource(R.string.all_channels)
-
-    Row(
-        Modifier
-            .padding(horizontal = 24.dp, vertical = 27.dp)
-            .fillMaxHeight()
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        AnimatedVisibility(
-            vm.menu == Menu.Main,
-            enter = fadeIn() + expandHorizontally(),
-            exit = fadeOut() + shrinkHorizontally(),
-        ) {
-            val entries = listOf(
-                R.string.add_playlist to { vm.show(Screen.AddPlaylist) },
-                R.string.settings to { vm.show(Screen.Settings) },
-                R.string.exit to onExit,
-            )
-            MenuList(entries, 0, vm.menu == Menu.Main, Modifier.width(190.dp)) { (label, action), modifier ->
-                MenuItem(action, modifier) { ItemText(stringResource(label), it) }
-            }
-        }
-        MenuList(groups, groups.indexOf(vm.browsedGroup), vm.menu == Menu.Groups, Modifier.width(220.dp)) { group, modifier ->
-            MenuItem(
-                onClick = { vm.open(Menu.Channels) },
-                // The channels beside follow the focus.
-                modifier = modifier.onFocusChanged { if (it.isFocused) vm.browse(group) },
-                selected = group == vm.browsedGroup,
-            ) { focused ->
-                ItemText(group ?: all, focused, Modifier.weight(1f))
-                Text(
-                    (if (group == null) library.channels.size else counts[group] ?: 0).toString(),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        }
-        // Another group starts from its own place.
-        key(library.current?.id, vm.browsedGroup) {
-            val playing = channels.indexOfFirst { it.id == vm.channel?.id }
-            MenuList(channels, playing.coerceAtLeast(0), vm.menu == Menu.Channels, Modifier.width(340.dp)) { channel, modifier ->
-                MenuItem({ vm.pick(channel) }, modifier, selected = channel.id == vm.channel?.id) { focused ->
-                    Text(
-                        channel.number.toString(),
-                        Modifier.widthIn(min = 32.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Logo(channel, Modifier.size(56.dp, 36.dp))
-                    ItemText(channel.name, focused, Modifier.weight(1f))
+    Column(Modifier.fillMaxSize().padding(horizontal = EdgeX, vertical = EdgeY)) {
+        Header(
+            when (vm.menu) {
+                Menu.Main -> stringResource(R.string.menu)
+                Menu.Groups -> stringResource(R.string.groups)
+                else -> stringResource(R.string.channels_of, vm.browsedGroup ?: all)
+            },
+        )
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            NowPlaying(vm.channel, state)
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                when (vm.menu) {
+                    Menu.Main -> MainList(vm, onExit)
+                    Menu.Groups -> GroupList(vm, library, all)
+                    // A refresh or another group makes it a new list.
+                    else -> key(library.current?.id, vm.browsedGroup) { ChannelList(vm, library) }
                 }
             }
+        }
+        Hints(vm.menu)
+    }
+}
+
+@Composable
+private fun Header(title: String) {
+    val context = LocalContext.current
+    val time by produceState("") {
+        val format = DateFormat.getTimeFormat(context)
+        while (true) {
+            value = format.format(Date())
+            delay(1000)
+        }
+    }
+    Row(Modifier.fillMaxWidth().height(HeaderHeight)) {
+        val style = RowText.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(title, Modifier.weight(1f), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(time, style = style)
+    }
+}
+
+/** Under the video: the channel in it. */
+@Composable
+private fun NowPlaying(channel: Channel?, state: PlaybackState) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.width(PreviewWidth)) {
+        Spacer(Modifier.height(PreviewHeight + 8.dp))
+        if (channel == null) return@Column
+        Text(
+            "${channel.number}  ${channel.name}",
+            color = colors.primary,
+            style = RowText.copy(fontSize = 16.sp, lineHeight = 21.sp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        channel.group?.let { Text(it, color = colors.onSurfaceVariant, style = RowText, maxLines = 1) }
+        val status = (state as? PlaybackState.Failed)?.problem?.title ?: state.status
+        if (status != null) Text(stringResource(status), Modifier.padding(top = 4.dp), style = RowText)
+    }
+}
+
+@Composable
+private fun MainList(vm: MainViewModel, onExit: () -> Unit) {
+    val entries = listOf(
+        R.string.add_playlist to { vm.show(Screen.AddPlaylist) },
+        R.string.settings to { vm.show(Screen.Settings) },
+        R.string.exit to onExit,
+    )
+    MenuList(entries, 0) { (label, action), modifier ->
+        MenuItem(action, modifier) { ItemText(stringResource(label), it) }
+    }
+}
+
+@Composable
+private fun GroupList(vm: MainViewModel, library: Library, all: String) {
+    val counts = remember(library) { library.channels.groupingBy { it.group }.eachCount() }
+    val groups = remember(library) { listOf<String?>(null) + library.groups }
+    MenuList(groups, groups.indexOf(vm.browsedGroup).coerceAtLeast(0)) { group, modifier ->
+        MenuItem(
+            onClick = { vm.open(Menu.Channels) },
+            // Right opens the group in focus, like OK.
+            modifier = modifier.onFocusChanged { if (it.isFocused) vm.browse(group) },
+            selected = group == vm.group,
+        ) { focused ->
+            ItemText(group ?: all, focused, Modifier.weight(1f))
+            Text((if (group == null) library.channels.size else counts[group] ?: 0).toString(), style = RowText)
         }
     }
 }
 
-/** A list that takes the focus on its item [start] when it becomes [active]. */
 @Composable
-private fun <T> MenuList(
-    items: List<T>,
-    start: Int,
-    active: Boolean,
-    modifier: Modifier,
-    item: @Composable (T, Modifier) -> Unit,
-) {
-    val first = (start - 3).coerceAtLeast(0)
-    val state = rememberLazyListState(first)
+private fun ChannelList(vm: MainViewModel, library: Library) {
+    val channels = remember(library, vm.browsedGroup) { vm.visibleChannels(library, vm.browsedGroup) }
+    val playing = channels.indexOfFirst { it.id == vm.channel?.id }
+    MenuList(channels, playing.coerceAtLeast(0)) { channel, modifier ->
+        MenuItem({ vm.pick(channel) }, modifier, selected = channel.id == vm.channel?.id) { focused ->
+            Text(channel.number.toString(), Modifier.width(38.dp), textAlign = TextAlign.End, style = RowText)
+            Logo(channel, Modifier.size(28.dp, 17.dp))
+            ItemText(channel.name, focused, Modifier.weight(1f))
+        }
+    }
+}
+
+/** What the buttons do here, for those who do not remember. */
+@Composable
+private fun Hints(menu: Menu) {
+    val hints = when (menu) {
+        Menu.Channels -> listOf("OK" to R.string.hint_watch, "◀" to R.string.groups, "▶" to R.string.hint_video)
+        Menu.Groups -> listOf("OK ▶" to R.string.hint_channels, "◀" to R.string.menu)
+        else -> listOf("OK" to R.string.hint_select, "▶" to R.string.groups)
+    }
+    val back = "BACK" to if (menu == Menu.Channels) R.string.groups else R.string.hint_video
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp).height(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        (hints + back).forEach { (button, label) ->
+            Text(
+                button,
+                Modifier
+                    .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp),
+                style = RowText.copy(fontSize = 12.sp),
+            )
+            Text(
+                stringResource(label),
+                Modifier.padding(end = 10.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = RowText,
+            )
+        }
+    }
+}
+
+/** A list that opens with the focus on its item [start]. */
+@Composable
+private fun <T> MenuList(items: List<T>, start: Int, item: @Composable (T, Modifier) -> Unit) {
+    val state = rememberLazyListState((start - 8).coerceAtLeast(0))
     val focus = remember { FocusRequester() }
     // Fixed while the list is open: the focus moves on, and the item it came to must stay the same.
-    val target = remember(active) { start }
-    LaunchedEffect(active) {
-        if (!active) return@LaunchedEffect
-        if (state.layoutInfo.visibleItemsInfo.none { it.index == target }) state.scrollToItem(first)
-        focus.requestWhenReady()
-    }
+    val target = remember { start }
+    val bar = MaterialTheme.colorScheme.onSurfaceVariant
+    LaunchedEffect(Unit) { focus.requestWhenReady() }
     LazyColumn(
-        modifier
-            .fillMaxHeight()
+        Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val visible = state.layoutInfo.visibleItemsInfo.size
+                if (visible == 0 || visible >= items.size) return@drawBehind
+                val x = size.width - 3.dp.toPx()
+                val height = (size.height * visible / items.size).coerceAtLeast(16.dp.toPx())
+                val scrolled = (state.firstVisibleItemIndex.toFloat() / (items.size - visible)).coerceAtMost(1f)
+                drawRect(bar.copy(alpha = 0.2f), Offset(x, 0f), Size(3.dp.toPx(), size.height))
+                drawRect(bar, Offset(x, (size.height - height) * scrolled), Size(3.dp.toPx(), height))
+            }
+            .padding(end = 8.dp)
             .focusProperties {
-                // At the ends of the list the focus stays, instead of jumping to the list beside.
+                // At the ends of the list the focus stays.
                 onExit = {
                     if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down) {
                         cancelFocusChange()
@@ -150,8 +247,6 @@ private fun <T> MenuList(
             }
             .focusGroup(),
         state = state,
-        contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         itemsIndexed(items) { index, value ->
             item(value, if (index == target) Modifier.focusRequester(focus) else Modifier)
@@ -170,19 +265,19 @@ private fun MenuItem(
     var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
-        shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.medium),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        modifier = modifier.fillMaxWidth().height(RowHeight).onFocusChanged { focused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(5.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f, pressedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) colors.primaryContainer else Color.Transparent,
-            contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
+            containerColor = Color.Transparent,
+            contentColor = if (selected) colors.primary else colors.onSurface,
             focusedContainerColor = colors.primary,
             focusedContentColor = colors.onPrimary,
         ),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) { content(focused) }
     }
@@ -194,7 +289,7 @@ private fun ItemText(text: String, focused: Boolean, modifier: Modifier = Modifi
     Text(
         text,
         if (focused) modifier.basicMarquee() else modifier,
-        style = MaterialTheme.typography.bodyLarge,
+        style = RowText,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
@@ -205,21 +300,21 @@ private fun ItemText(text: String, focused: Boolean, modifier: Modifier = Modifi
 private fun Logo(channel: Channel, modifier: Modifier) {
     var loaded by remember(channel.logo) { mutableStateOf(false) }
     Box(
-        modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.secondaryContainer),
+        modifier.clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         if (!loaded) {
             Text(
                 remember(channel.name) { initials(channel.name) },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelLarge,
+                style = RowText.copy(fontSize = 10.sp, lineHeight = 12.sp),
             )
         }
         if (channel.logo != null) {
             AsyncImage(
                 model = channel.logo,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize().padding(4.dp),
+                modifier = Modifier.fillMaxSize().padding(1.dp),
                 contentScale = ContentScale.Fit,
                 onSuccess = { loaded = true },
             )

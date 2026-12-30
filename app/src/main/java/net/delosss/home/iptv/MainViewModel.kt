@@ -29,10 +29,11 @@ import net.delosss.home.iptv.core.playlist.PlaylistException
 import net.delosss.home.iptv.player.ChannelPlayer
 import net.delosss.home.iptv.player.Decoder
 import net.delosss.home.iptv.player.PlayRequest
+import net.delosss.home.iptv.player.PlaybackState
 
 enum class Screen { Player, Settings, AddPlaylist }
 
-/** What is open over the video. Left goes from [Channels] to [Groups] to [Main], Right goes back. */
+/** The list that is open. Left goes from [Channels] to [Groups] to [Main], Right goes back. */
 enum class Menu { None, Main, Groups, Channels }
 
 /** The playlists and the channels of the one in use. */
@@ -153,10 +154,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** From the menu: the group open there is the one to stay in. */
     fun pick(next: Channel) {
         group = browsedGroup
-        play(next)
+        // The channel that already plays goes on without a break.
+        play(next, reopen = next.id != channel?.id || player.state.value is PlaybackState.Failed)
     }
 
-    private fun play(next: Channel) {
+    private fun play(next: Channel, reopen: Boolean = true) {
         val current = library.value ?: return
         zapList = visibleChannels(current, group)
         if (zapList.none { it.id == next.id }) {
@@ -164,7 +166,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             zapList = current.channels
         }
         menu = Menu.None
-        open(next)
+        if (reopen) open(next)
     }
 
     /** Opens the current channel again: after an error, or when the app comes back to the screen. */
