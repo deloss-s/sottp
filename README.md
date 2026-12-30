@@ -55,7 +55,7 @@ Android 8.0 or newer, 32-bit or 64-bit. Turn on Developer options and USB or wir
 with `adb connect <TV address>:<port>`, then:
 
 ```bash
-adb install -r installers/sottp-0.5.3-Android.apk
+adb install -r installers/sottp-0.5.4-Android.apk
 ```
 
 Or copy the APK to a USB stick and open it on the TV with a file manager.

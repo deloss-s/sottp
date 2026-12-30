@@ -180,7 +180,10 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
             factory = ::ChannelVideoView,
             modifier = if (watching) Modifier.fillMaxSize() else PreviewPlace,
             onRelease = { it.detach(vm.player) },
-            update = { it.attach(vm.player) },
+            update = {
+                it.attach(vm.player)
+                it.onPlaced(fullScreen = watching)
+            },
         )
         if (failed != null && watching) {
             ProblemCard(failed, channel, number, vm, Modifier.align(Alignment.Center))

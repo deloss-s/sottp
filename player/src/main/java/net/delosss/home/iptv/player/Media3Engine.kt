@@ -98,6 +98,7 @@ internal class Media3Engine(
 
     override fun createView(context: Context): View = PlayerView(context).apply {
         useController = false
+        setEnableComposeSurfaceSyncWorkaround(true)
         player = exo
         this@Media3Engine.view = this
     }
