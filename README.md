@@ -11,7 +11,7 @@ No accounts, no ads, no analytics, no built-in channels.
 
 </div>
 
-Version 0.4 has playlists, a dense channel list with the video in the corner and playback that looks for a way to show the channel. What comes next
+Version 0.5 has playlists, a dense channel list with the TV guide and the video in the corner, and playback that looks for a way to show the channel. What comes next
 is in [SPEC.md](SPEC.md) (in Russian).
 
 ## What works
@@ -19,6 +19,8 @@ is in [SPEC.md](SPEC.md) (in Russian).
 - Playlists by link: several of them, refresh, delete, switch. A failed refresh keeps the old channels.
 - m3u and m3u8 lists in UTF-8 or Windows-1251, plain or gzip. A link to a single HLS stream becomes one channel.
 - Groups, logos, channel numbers, `User-Agent` and `Referer` set by the playlist.
+- TV guide (XMLTV, plain or gzip) from the link in the playlist or one typed in Settings: what is on, progress,
+  description, the next three days. Channels are matched by `tvg-id`, then by name.
 - HLS, MPEG-TS, RTSP and RTMP, over `http://` too.
 - A channel counts as working when its first frame is on screen. If there is none in 10 seconds, the next way is
   tried: the hardware decoder, the software one, then libVLC. What worked is remembered for the channel. Settings can
@@ -36,7 +38,8 @@ list at a time, and Left and Right move between them: main menu, groups, channel
 |---|---|---|
 | OK | Open the channels | Open the channel or the group |
 | Left | Open the groups | Channels, then groups, then main menu |
-| Right | Show or hide what is on | Main menu, then groups, then channels, then back to the video |
+| Right | Show or hide what is on | Main menu, then groups, then channels, then the programme of the channel |
+| Guide | Open the programme | Close it |
 | Up, Down | Next, previous channel of the group | Move |
 | Channel +/− | Next, previous channel | The same |
 | Digits | Go to the channel number | The same |
@@ -51,7 +54,7 @@ Android 8.0 or newer, 32-bit or 64-bit. Turn on Developer options and USB or wir
 with `adb connect <TV address>:<port>`, then:
 
 ```bash
-adb install -r installers/sottp-0.4.0-Android.apk
+adb install -r installers/sottp-0.5.0-Android.apk
 ```
 
 Or copy the APK to a USB stick and open it on the TV with a file manager.
@@ -98,7 +101,7 @@ It builds the APK on this Mac and uploads it to GitHub as `v<version>`, then del
   may be too much for the TV.
 - libVLC with the video in the corner has not been checked. In one test with libVLC a live channel did not start.
 - libVLC makes the APK large: about 43 MB.
-- TV guide and archive, which OTT-play opens with Right from the channels, are not there yet: Right closes the menu.
+- The TV guide has only been compiled, not run yet. Archive is not there yet.
 - Audio tracks, subtitles, favourites, search and adding by QR code or file are not there yet.
 - Playlist links are encrypted with a key from the Android Keystore. Channel addresses are stored in the app's
   private database as they are, so that lists of thousands of channels stay fast.

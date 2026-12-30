@@ -55,6 +55,7 @@ import net.delosss.home.iptv.MainViewModel
 import net.delosss.home.iptv.R
 import net.delosss.home.iptv.Screen
 import net.delosss.home.iptv.core.data.Playlist
+import net.delosss.home.iptv.core.guide.GuideResult
 import net.delosss.home.iptv.core.playlist.PlaylistException
 import net.delosss.home.iptv.player.Decoder
 
@@ -217,6 +218,7 @@ fun SettingsScreen(vm: MainViewModel, library: Library) {
         items(library.playlists, key = { it.id }) { playlist ->
             PlaylistCard(vm, playlist, inUse = playlist.id == library.current?.id)
         }
+        item { GuideLink(vm) }
         item { DecoderChoice(vm) }
         item {
             Text(
@@ -226,6 +228,28 @@ fun SettingsScreen(vm: MainViewModel, library: Library) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+    }
+}
+
+/** For playlists that come without a guide, or with a poor one. */
+@Composable
+private fun GuideLink(vm: MainViewModel) {
+    val saved by vm.guideLink.collectAsStateWithLifecycle()
+    var link by remember(saved) { mutableStateOf(saved.orEmpty()) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val save = {
+        keyboard?.hide()
+        vm.setGuideLink(link)
+    }
+    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.guide), style = MaterialTheme.typography.headlineMedium)
+        Text(
+            stringResource(if (vm.guideResult == GuideResult.Ready) R.string.guide_ready else vm.guideResult.text),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Field(link, { link = it }, stringResource(R.string.guide_link), KeyboardType.Uri, save)
+        ActionButton(stringResource(R.string.save), save)
     }
 }
 

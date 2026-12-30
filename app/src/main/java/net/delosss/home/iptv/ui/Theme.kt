@@ -32,6 +32,9 @@ private val Colors = darkColorScheme(
     onSurfaceVariant = tone(SEED_HUE, 0.18f, 75),
 )
 
+/** What is on: stands apart from the channel names, as in OTT-play. */
+val ProgrammeColor = Color(0xFFFFCF6B)
+
 private val AppShapes = Shapes(
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(20.dp),

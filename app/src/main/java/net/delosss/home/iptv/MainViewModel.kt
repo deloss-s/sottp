@@ -3,6 +3,7 @@ package net.delosss.home.iptv
 import android.app.Application
 import android.database.SQLException
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -10,11 +11,14 @@ import androidx.lifecycle.viewModelScope
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -25,6 +29,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import net.delosss.home.iptv.core.data.Channel
 import net.delosss.home.iptv.core.data.Playlist
+import net.delosss.home.iptv.core.guide.GuideResult
+import net.delosss.home.iptv.core.guide.Programme
 import net.delosss.home.iptv.core.playlist.PlaylistException
 import net.delosss.home.iptv.player.ChannelPlayer
 import net.delosss.home.iptv.player.Decoder
@@ -33,8 +39,8 @@ import net.delosss.home.iptv.player.PlaybackState
 
 enum class Screen { Player, Settings, AddPlaylist }
 
-/** The list that is open. Left goes from [Channels] to [Groups] to [Main], Right goes back. */
-enum class Menu { None, Main, Groups, Channels }
+/** The list that is open. Left goes from [Programme] to [Channels] to [Groups] to [Main], Right goes back. */
+enum class Menu { None, Main, Groups, Channels, Programme }
 
 /** The playlists and the channels of the one in use. */
 class Library(val playlists: List<Playlist>, val current: Playlist?, val channels: List<Channel>) {
@@ -54,6 +60,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val sottp = app as SottpApp
     private val repository = sottp.playlists
     private val settings = sottp.settings
+    private val guide = sottp.guide
     private val playerHolder = lazy { ChannelPlayer(app, sottp.http, sottp.userAgent) }
     val player: ChannelPlayer by playerHolder
 
@@ -82,6 +89,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var browsedGroup by mutableStateOf<String?>(null)
         private set
 
+    /** The channel in focus in the list; its programme is what Right opens. */
+    var focused by mutableStateOf<Channel?>(null)
+        private set
+
+    /** What is on now, by channel name. */
+    var programmes by mutableStateOf<Map<String, Programme>>(emptyMap())
+        private set
+
+    /** Moves the progress bars. */
+    var now by mutableLongStateOf(System.currentTimeMillis())
+        private set
+
+    /** Null while the guide is loading. */
+    var guideResult by mutableStateOf<GuideResult?>(null)
+        private set
+
+    /** The guide link typed in Settings. */
+    val guideLink: StateFlow<String?> = settings.guideLink.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** The channel on screen, or the last one that was. */
     var channel by mutableStateOf<Channel?>(null)
         private set
@@ -101,6 +127,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var openJob: Job? = null
     private var digitsJob: Job? = null
     private var addJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val playlist = library.filterNotNull().map { it.current?.let { list -> list.id to list.updatedAt } }
+                .distinctUntilChanged()
+            combine(playlist, settings.guideLink) { list, link -> list to link }.collectLatest { (list, link) ->
+                programmes = emptyMap()
+                guideResult = null
+                if (list == null) return@collectLatest
+                val (id, updatedAt) = list
+                coroutineScope {
+                    launch {
+                        while (true) {
+                            guideResult = guide.update(id, updatedAt, link)
+                            programmes = guide.now(id)
+                            delay(GUIDE_CHECK_MS)
+                        }
+                    }
+                    while (true) {
+                        now = System.currentTimeMillis()
+                        programmes = guide.now(id)
+                        delay(CLOCK_MS)
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun upcoming(channelName: String, limit: Int): List<Programme> {
+        val id = library.value?.current?.id ?: return emptyList()
+        return guide.upcoming(id, channelName, limit)
+    }
+
+    fun setGuideLink(link: String) {
+        viewModelScope.launch { settings.setGuideLink(link.trim().ifEmpty { null }) }
+    }
 
     private fun library(): Flow<Library> {
         val selected = combine(repository.playlists, settings.playlistId) { playlists, id ->
@@ -130,8 +192,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun open(next: Menu) {
-        if (menu == Menu.None) browsedGroup = group
+        if (menu == Menu.None) {
+            browsedGroup = group
+            focused = channel
+        }
         menu = next
+    }
+
+    fun focus(next: Channel) {
+        focused = next
     }
 
     fun browse(next: String?) {
@@ -303,6 +372,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 channel = null
             }
             repository.delete(id)
+            guide.delete(id)
             focusContent = true
         }
     }
@@ -321,5 +391,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val DIGITS_PAUSE_MS = 1500L
+        const val CLOCK_MS = 20_000L
+        const val GUIDE_CHECK_MS = 3_600_000L
     }
 }

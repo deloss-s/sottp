@@ -1,6 +1,7 @@
 package net.delosss.home.iptv.ui
 
 import android.text.format.DateFormat
+import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.focusGroup
@@ -44,10 +45,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -63,6 +68,8 @@ import net.delosss.home.iptv.Menu
 import net.delosss.home.iptv.R
 import net.delosss.home.iptv.Screen
 import net.delosss.home.iptv.core.data.Channel
+import net.delosss.home.iptv.core.guide.GuideResult
+import net.delosss.home.iptv.core.guide.Programme
 import net.delosss.home.iptv.player.PlaybackState
 
 // The lists are dense on purpose: about twenty channels at once matter more here than large text.
@@ -81,20 +88,25 @@ val PreviewPlace = Modifier.padding(start = EdgeX, top = EdgeY + HeaderHeight).s
 @Composable
 fun ChannelMenu(vm: MainViewModel, library: Library, state: PlaybackState, onExit: () -> Unit) {
     val all = stringResource(R.string.all_channels)
+    var programme by remember(vm.menu) { mutableStateOf<Programme?>(null) }
     Column(Modifier.fillMaxSize().padding(horizontal = EdgeX, vertical = EdgeY)) {
         Header(
             when (vm.menu) {
                 Menu.Main -> stringResource(R.string.menu)
                 Menu.Groups -> stringResource(R.string.groups)
+                Menu.Programme -> stringResource(R.string.programme_of, vm.focused?.name.orEmpty())
                 else -> stringResource(R.string.channels_of, vm.browsedGroup ?: all)
             },
         )
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            NowPlaying(vm.channel, state)
+            // In the channel list it follows the focus.
+            val shown = if (vm.menu == Menu.Channels || vm.menu == Menu.Programme) vm.focused else vm.channel
+            Info(vm, shown, programme.takeIf { vm.menu == Menu.Programme }, state)
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 when (vm.menu) {
                     Menu.Main -> MainList(vm, onExit)
                     Menu.Groups -> GroupList(vm, library, all)
+                    Menu.Programme -> ProgrammeList(vm) { programme = it }
                     // A refresh or another group makes it a new list.
                     else -> key(library.current?.id, vm.browsedGroup) { ChannelList(vm, library) }
                 }
@@ -121,23 +133,66 @@ private fun Header(title: String) {
     }
 }
 
-/** Under the video: the channel in it. */
+/** Under the video: [channel] and [picked], or what is on there now and what comes next. */
 @Composable
-private fun NowPlaying(channel: Channel?, state: PlaybackState) {
+private fun Info(vm: MainViewModel, channel: Channel?, picked: Programme?, state: PlaybackState) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.width(PreviewWidth)) {
+    Column(Modifier.width(PreviewWidth).fillMaxHeight()) {
         Spacer(Modifier.height(PreviewHeight + 8.dp))
         if (channel == null) return@Column
+        val programme = picked ?: vm.programmes[channel.name]
+        val next by produceState<Programme?>(null, channel.name, programme) {
+            value = null
+            if (picked != null || programme == null) return@produceState
+            delay(150) // not for every channel passed on the way
+            value = vm.upcoming(channel.name, 3).firstOrNull { it.start >= programme.stop }
+        }
         Text(
             "${channel.number}  ${channel.name}",
             color = colors.primary,
             style = RowText.copy(fontSize = 16.sp, lineHeight = 21.sp),
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        channel.group?.let { Text(it, color = colors.onSurfaceVariant, style = RowText, maxLines = 1) }
-        val status = (state as? PlaybackState.Failed)?.problem?.title ?: state.status
-        if (status != null) Text(stringResource(status), Modifier.padding(top = 4.dp), style = RowText)
+        if (channel.id == vm.channel?.id) {
+            val status = (state as? PlaybackState.Failed)?.problem?.title ?: state.status
+            if (status != null) Text(stringResource(status), style = RowText)
+        }
+        if (programme == null) {
+            channel.group?.let { Text(it, color = colors.onSurfaceVariant, style = RowText, maxLines = 1) }
+            return@Column
+        }
+        Text(
+            programme.title,
+            Modifier.padding(top = 4.dp),
+            color = ProgrammeColor,
+            style = RowText.copy(fontSize = 16.sp, lineHeight = 21.sp),
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val length = (programme.stop - programme.start) / 60_000
+        val passed = (vm.now - programme.start) / 60_000
+        Text(
+            hours(programme) + "  " +
+                if (passed in 0..length) stringResource(R.string.minutes_of, passed, length) else stringResource(R.string.minutes, length),
+            style = RowText,
+        )
+        Text(
+            programme.description.orEmpty(),
+            Modifier.weight(1f).padding(top = 2.dp),
+            color = colors.onSurfaceVariant,
+            style = RowText,
+            overflow = TextOverflow.Ellipsis,
+        )
+        next?.let {
+            Text(
+                "${hours(it)}  ${it.title}",
+                color = colors.onSurfaceVariant,
+                style = RowText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -173,13 +228,95 @@ private fun GroupList(vm: MainViewModel, library: Library, all: String) {
 @Composable
 private fun ChannelList(vm: MainViewModel, library: Library) {
     val channels = remember(library, vm.browsedGroup) { vm.visibleChannels(library, vm.browsedGroup) }
-    val playing = channels.indexOfFirst { it.id == vm.channel?.id }
-    MenuList(channels, playing.coerceAtLeast(0)) { channel, modifier ->
-        MenuItem({ vm.pick(channel) }, modifier, selected = channel.id == vm.channel?.id) { focused ->
+    // Back from the programme it is the channel that was in focus, else the one that plays.
+    val start = remember {
+        val last = channels.indexOfFirst { it.id == vm.focused?.id }
+        (if (last >= 0) last else channels.indexOfFirst { it.id == vm.channel?.id }).coerceAtLeast(0)
+    }
+    MenuList(channels, start) { channel, modifier ->
+        MenuItem(
+            { vm.pick(channel) },
+            modifier.onFocusChanged { if (it.isFocused) vm.focus(channel) },
+            selected = channel.id == vm.channel?.id,
+        ) { focused ->
             Text(channel.number.toString(), Modifier.width(38.dp), textAlign = TextAlign.End, style = RowText)
             Logo(channel, Modifier.size(28.dp, 17.dp))
-            ItemText(channel.name, focused, Modifier.weight(1f))
+            val programme = vm.programmes[channel.name]
+            val text = buildAnnotatedString {
+                append(channel.name)
+                if (programme != null) {
+                    append("  ")
+                    withStyle(if (focused) SpanStyle() else SpanStyle(ProgrammeColor)) { append(programme.title) }
+                }
+            }
+            ItemText(text, focused, Modifier.weight(1f))
+            if (programme != null) Progress(programme, vm.now, focused)
         }
+    }
+}
+
+/** What is on and later. OK watches the channel. */
+@Composable
+private fun ProgrammeList(vm: MainViewModel, onFocus: (Programme?) -> Unit) {
+    val channel = vm.focused ?: return
+    val context = LocalContext.current
+    val loaded by produceState<List<Programme>?>(null, channel.name, vm.guideResult) {
+        value = vm.upcoming(channel.name, 200)
+    }
+    val programmes = loaded ?: return
+    if (programmes.isEmpty()) {
+        // It takes the focus, so that the buttons go on working.
+        MenuList(listOf(vm.guideResult.text), 0) { text, modifier ->
+            MenuItem({ vm.pick(channel) }, modifier) { ItemText(stringResource(text), it) }
+        }
+        return
+    }
+    MenuList(programmes, 0) { programme, modifier ->
+        MenuItem(
+            { vm.pick(channel) },
+            modifier.onFocusChanged { if (it.isFocused) onFocus(programme) },
+        ) { focused ->
+            val time = remember(programme) {
+                val day = if (DateUtils.isToday(programme.start)) 0 else DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
+                DateUtils.formatDateTime(context, programme.start, DateUtils.FORMAT_SHOW_TIME or day)
+            }
+            Text(time, Modifier.width(100.dp), style = RowText, maxLines = 1)
+            ItemText(programme.title, focused, Modifier.weight(1f))
+            if (programme.start <= vm.now) Progress(programme, vm.now, focused)
+        }
+    }
+}
+
+/** How much of the programme is over. */
+@Composable
+private fun Progress(programme: Programme, now: Long, focused: Boolean) {
+    val color = if (focused) MaterialTheme.colorScheme.onPrimary else ProgrammeColor
+    Box(
+        Modifier.size(32.dp, 4.dp).drawBehind {
+            val part = ((now - programme.start).toFloat() / (programme.stop - programme.start)).coerceIn(0f, 1f)
+            drawRect(color.copy(alpha = 0.3f))
+            drawRect(color, size = Size(size.width * part, size.height))
+        },
+    )
+}
+
+/** Why there may be no programme. */
+val GuideResult?.text: Int
+    get() = when (this) {
+        null -> R.string.guide_loading
+        GuideResult.Ready -> R.string.guide_nothing
+        GuideResult.NoLink -> R.string.guide_no_link
+        GuideResult.Failed -> R.string.guide_failed
+        GuideResult.NoMatch -> R.string.guide_no_match
+    }
+
+/** From and to, in the TV's own format. */
+@Composable
+fun hours(programme: Programme): String {
+    val context = LocalContext.current
+    return remember(programme) {
+        val format = DateFormat.getTimeFormat(context)
+        "${format.format(Date(programme.start))} – ${format.format(Date(programme.stop))}"
     }
 }
 
@@ -187,11 +324,16 @@ private fun ChannelList(vm: MainViewModel, library: Library) {
 @Composable
 private fun Hints(menu: Menu) {
     val hints = when (menu) {
-        Menu.Channels -> listOf("OK" to R.string.hint_watch, "◀" to R.string.groups, "▶" to R.string.hint_video)
+        Menu.Channels -> listOf("OK" to R.string.hint_watch, "◀" to R.string.groups, "▶" to R.string.programme)
+        Menu.Programme -> listOf("OK" to R.string.hint_watch, "◀" to R.string.hint_channels)
         Menu.Groups -> listOf("OK ▶" to R.string.hint_channels, "◀" to R.string.menu)
         else -> listOf("OK" to R.string.hint_select, "▶" to R.string.groups)
     }
-    val back = "BACK" to if (menu == Menu.Channels) R.string.groups else R.string.hint_video
+    val back = "BACK" to when (menu) {
+        Menu.Programme -> R.string.hint_channels
+        Menu.Channels -> R.string.groups
+        else -> R.string.hint_video
+    }
     Row(
         Modifier.fillMaxWidth().padding(top = 6.dp).height(20.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -285,7 +427,11 @@ private fun MenuItem(
 
 /** A name that does not fit runs while it is focused. */
 @Composable
-private fun ItemText(text: String, focused: Boolean, modifier: Modifier = Modifier) {
+private fun ItemText(text: String, focused: Boolean, modifier: Modifier = Modifier) =
+    ItemText(AnnotatedString(text), focused, modifier)
+
+@Composable
+private fun ItemText(text: AnnotatedString, focused: Boolean, modifier: Modifier = Modifier) {
     Text(
         text,
         if (focused) modifier.basicMarquee() else modifier,

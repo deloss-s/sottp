@@ -8,6 +8,7 @@ import android.view.KeyEvent.KEYCODE_DPAD_LEFT
 import android.view.KeyEvent.KEYCODE_DPAD_RIGHT
 import android.view.KeyEvent.KEYCODE_DPAD_UP
 import android.view.KeyEvent.KEYCODE_ENTER
+import android.view.KeyEvent.KEYCODE_GUIDE
 import android.view.KeyEvent.KEYCODE_INFO
 import android.view.KeyEvent.KEYCODE_MENU
 import android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
@@ -57,6 +58,7 @@ import net.delosss.home.iptv.MainViewModel
 import net.delosss.home.iptv.Menu
 import net.delosss.home.iptv.R
 import net.delosss.home.iptv.core.data.Channel
+import net.delosss.home.iptv.core.guide.Programme
 import net.delosss.home.iptv.player.ChannelVideoView
 import net.delosss.home.iptv.player.Decoder
 import net.delosss.home.iptv.player.Details
@@ -110,6 +112,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
 
     BackHandler {
         when {
+            vm.menu == Menu.Programme -> vm.open(Menu.Channels)
             vm.menu == Menu.Channels -> vm.open(Menu.Groups)
             !watching -> vm.open(Menu.None)
             infoOpen && playing -> infoOpen = false
@@ -133,6 +136,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
                 val action: (() -> Unit)? = when (event.code) {
                     KEYCODE_MENU, KEYCODE_PROG_YELLOW -> ({ vm.open(if (vm.menu == Menu.Main) Menu.None else Menu.Main) })
                     KEYCODE_PROG_BLUE -> ({ vm.open(if (vm.menu == Menu.Groups) Menu.None else Menu.Groups) })
+                    KEYCODE_GUIDE -> ({ vm.open(if (vm.menu == Menu.Programme) Menu.None else Menu.Programme) })
                     KEYCODE_INFO -> ({ infoOpen = !infoOpen })
                     KEYCODE_CHANNEL_UP -> ({ vm.zap(1) })
                     KEYCODE_CHANNEL_DOWN -> ({ vm.zap(-1) })
@@ -140,7 +144,12 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
                         Menu.None -> watchingKey(event.code, vm, failed != null) { infoOpen = !infoOpen }
                         Menu.Channels -> when (event.code) {
                             KEYCODE_DPAD_LEFT -> ({ vm.open(Menu.Groups) })
-                            KEYCODE_DPAD_RIGHT -> ({ vm.open(Menu.None) })
+                            KEYCODE_DPAD_RIGHT -> ({ vm.open(Menu.Programme) })
+                            else -> null
+                        }
+                        Menu.Programme -> when (event.code) {
+                            KEYCODE_DPAD_LEFT -> ({ vm.open(Menu.Channels) })
+                            KEYCODE_DPAD_RIGHT -> ({ })
                             else -> null
                         }
                         Menu.Groups -> when (event.code) {
@@ -181,7 +190,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            if (channel != null) ChannelPanel(channel, state)
+            if (channel != null) ChannelPanel(channel, vm.programmes[channel.name], state)
         }
         if (!watching) ChannelMenu(vm, library, state, onExit = { activity?.finish() })
         if (exitArmed && watching) {
@@ -210,7 +219,7 @@ private fun watchingKey(code: Int, vm: MainViewModel, failed: Boolean, toggleInf
     }
 
 @Composable
-private fun ChannelPanel(channel: Channel, state: PlaybackState) {
+private fun ChannelPanel(channel: Channel, programme: Programme?, state: PlaybackState) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier
@@ -229,7 +238,15 @@ private fun ChannelPanel(channel: Channel, state: PlaybackState) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            channel.group?.let {
+            if (programme != null) {
+                Text(
+                    "${hours(programme)}  ${programme.title}",
+                    color = ProgrammeColor,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else channel.group?.let {
                 Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
         }

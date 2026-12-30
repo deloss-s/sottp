@@ -73,8 +73,14 @@ internal class StreamRow(
     val decoder: String?,
 )
 
+/** What a TV guide can know a channel by. */
+internal class GuideChannel(val name: String, val tvgId: String?, val tvgName: String?)
+
 @Dao
 internal interface PlaylistDao {
+    @Query("SELECT name, tvgId, tvgName FROM channels WHERE playlistId = :playlistId")
+    suspend fun guideChannels(playlistId: Long): List<GuideChannel>
+
     @Query("SELECT id, name, channelCount, updatedAt FROM playlists ORDER BY id")
     fun playlists(): Flow<List<Playlist>>
 

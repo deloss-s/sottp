@@ -77,6 +77,11 @@ class PlaylistRepository(context: Context, http: OkHttpClient) {
         }
     }
 
+    /** The link to the TV guide that came with the playlist; there can be several, separated by commas. */
+    internal suspend fun guideLink(id: Long): String? = dao.playlist(id)?.epgLink?.let(secrets::open)
+
+    internal suspend fun guideChannels(id: Long): List<GuideChannel> = dao.guideChannels(id)
+
     suspend fun delete(id: Long) = dao.deletePlaylist(id)
 
     /** Must run in a transaction: throwing undoes what was written. */
