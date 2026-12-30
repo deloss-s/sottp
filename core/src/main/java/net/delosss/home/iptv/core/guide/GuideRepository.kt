@@ -64,7 +64,7 @@ class GuideRepository(
     suspend fun update(playlistId: Long, playlistUpdatedAt: Long, ownLink: String?): GuideResult =
         withContext(Dispatchers.IO) {
             val first = ownLink?.trim()?.ifEmpty { null } ?: playlists.guideLink(playlistId)
-            val urls = (first.orEmpty().split(SEPARATOR) + commonLink).mapNotNull { link ->
+            val urls = (first.orEmpty().split(SEPARATOR) + commonLink.split(SEPARATOR)).mapNotNull { link ->
                 val trimmed = link.trim()
                 (if ("://" in trimmed) trimmed else "http://$trimmed").toHttpUrlOrNull()
             }.distinct()
@@ -113,6 +113,7 @@ class GuideRepository(
             },
             onProgramme = {
                 val stop = if (it.stop > it.start) it.stop else it.start + UNKNOWN_LENGTH_MS
+                matcher.found(it.channelId)
                 batch += ProgrammeRow(0, playlistId, prefix + it.channelId, it.start, stop, it.title, it.description)
                 if (batch.size == BATCH) {
                     dao.insertProgrammes(batch)
@@ -136,70 +137,113 @@ class GuideRepository(
     }
 }
 
-/** Finds the playlist's channels in a guide: by `tvg-id` first, then by name without "HD" and the like. */
+/**
+ * Finds the playlist's channels in a guide: by `tvg-id` first, then by name without "HD" and the like. Only guide
+ * channels that have programmes count, so that the next guide can fill in the rest.
+ */
 private class Matcher(channels: List<GuideChannel>) {
+    private class Wanted(val channel: String, val rank: Int)
+    private class Candidate(val guideId: String, val rank: Int)
+
     private val byId = HashMap<String, MutableList<String>>()
-    private val byName = HashMap<String, MutableList<String>>()
+    private val byName = HashMap<String, MutableList<Wanted>>()
 
     /** Channels matched in the files before this one, which keep what they have. */
     private val done = HashSet<String>()
 
-    // For the file being read: channel name to guide id.
-    private val exact = HashMap<String, String>()
-    private val similar = HashMap<String, String>()
+    // For the file being read.
+    private val candidates = HashMap<String, MutableList<Candidate>>()
     private val ids = HashSet<String>()
+    private val withProgrammes = HashSet<String>()
 
     val isEmpty get() = done.isEmpty()
 
     init {
+        // "AXN" in several countries has several programmes: without its country such a name says too little.
+        val owners = HashMap<String, MutableSet<String>>()
+        channels.forEach { channel ->
+            val country = COUNTRY.matchEntire(channel.name)
+            val name = simple(country?.groupValues?.get(2) ?: channel.name)
+            owners.getOrPut(name) { HashSet() } += country?.groupValues?.get(1).orEmpty()
+        }
         channels.forEach { channel ->
             channel.tvgId?.let { byId.getOrPut(it.trim().lowercase()) { mutableListOf() } += channel.name }
-            setOfNotNull(channel.tvgName, channel.name).map(::simple).filter { it.isNotEmpty() }.distinct().forEach {
-                byName.getOrPut(it) { mutableListOf() } += channel.name
+            want(simple(channel.name), channel.name, 1)
+            channel.tvgName?.let { want(simple(it), channel.name, 1) }
+            COUNTRY.matchEntire(channel.name)?.let { match ->
+                val (code, rest) = match.destructured
+                val name = simple(rest)
+                if (name.isEmpty()) return@let
+                want(name + simple(code), channel.name, 2)
+                want(simple(code) + name, channel.name, 2)
+                if (owners[name]?.size == 1) want(name, channel.name, 3)
             }
         }
     }
 
+    private fun want(name: String, channel: String, rank: Int) {
+        if (name.isNotEmpty()) byName.getOrPut(name) { mutableListOf() } += Wanted(channel, rank)
+    }
+
     fun startFile() {
-        exact.clear()
-        similar.clear()
+        candidates.clear()
         ids.clear()
+        withProgrammes.clear()
     }
 
     fun add(id: String, names: List<String>) {
-        byId[id.lowercase()]?.forEach { if (it !in done) exact.putIfAbsent(it, id) }
-        names.forEach { name ->
-            byName[simple(name)]?.forEach { if (it !in done) similar.putIfAbsent(it, id) }
-        }
-        ids.clear()
+        addById(id)
+        names.forEach { name -> byName[simple(name)]?.forEach { offer(it.channel, id, it.rank) } }
+    }
+
+    private fun addById(id: String) {
+        byId[id.lowercase()]?.forEach { offer(it, id, 0) }
+    }
+
+    private fun offer(channel: String, id: String, rank: Int) {
+        if (channel in done) return
+        candidates.getOrPut(channel) { mutableListOf() } += Candidate(id, rank)
+        ids += id
     }
 
     fun has(id: String): Boolean {
-        // The channels come before the programmes; a file without them can still be matched by id.
-        if (ids.isEmpty()) {
-            ids += exact.values
-            ids += similar.values
-        }
-        if (id in ids) return true
-        val found = byId[id.lowercase()]?.filter { it !in done && it !in exact }.orEmpty()
-        found.forEach { exact[it] = id }
-        if (found.isNotEmpty()) ids += id
-        return found.isNotEmpty()
+        // A file without a list of channels can still be matched by id.
+        if (id !in ids) addById(id)
+        return id in ids
     }
 
+    fun found(id: String) {
+        withProgrammes += id
+    }
+
+    /** Channel name to guide id. */
     fun finishFile(): Map<String, String> {
-        val links = similar + exact
+        val links = HashMap<String, String>()
+        candidates.forEach { (channel, list) ->
+            list.filter { it.guideId in withProgrammes }.minByOrNull { it.rank }?.let { links[channel] = it.guideId }
+        }
         done += links.keys
         return links
     }
 
     private companion object {
+        /** "UA: ICTV HD" */
+        val COUNTRY = Regex("""([A-Z]{2}):\s*(.+)""")
         val BRACKETS = Regex("""\(.*?\)|\[.*?]""")
         val WORDS = Regex("""[^\p{L}\p{N}+]+""")
-        val QUALITY = setOf("hd", "fhd", "uhd", "sd", "4k", "8k", "hevc", "h265", "double", "orig", "50fps")
+
+        // Playlists mix Cyrillic and Latin letters that look the same: "НD", "Культуpa".
+        const val CYRILLIC = "авекмнорстухі"
+        const val LATIN = "abekmhopctyxi"
+        val QUALITY = setOf("hd", "fhd", "uhd", "sd", "4k", "8k", "hdr", "hevc", "h265", "double", "orig", "50fps")
 
         /** "Матч! Страна HD Double" and "Матч Страна" are the same channel; "+2" is another one. */
-        fun simple(name: String): String = name.lowercase().replace('ё', 'е').replace(BRACKETS, " ")
-            .split(WORDS).filter { it.isNotEmpty() && it !in QUALITY }.joinToString("")
+        fun simple(name: String): String {
+            val text = name.lowercase().replace('ё', 'е').map { letter ->
+                val index = CYRILLIC.indexOf(letter)
+                if (index < 0) letter else LATIN[index]
+            }.joinToString("")
+            return text.replace(BRACKETS, " ").split(WORDS).filter { it.isNotEmpty() && it !in QUALITY }.joinToString("")
+        }
     }
 }

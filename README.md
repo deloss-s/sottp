@@ -21,7 +21,7 @@ is in [SPEC.md](SPEC.md) (in Russian).
 - Groups, logos, channel numbers, `User-Agent` and `Referer` set by the playlist.
 - TV guide (XMLTV, plain or gzip) from the link in the playlist or one typed in Settings: what is on, progress,
   description, the next three days. Channels are matched by `tvg-id`, then by name. What the playlist has no guide for is
-  looked up in a common one: `guideUrl=<XMLTV link>` in `local.properties` when building.
+  looked up in a common one: `guideUrl=<XMLTV links, separated by commas>` in `local.properties` when building.
 - HLS, MPEG-TS, RTSP and RTMP, over `http://` too.
 - A channel counts as working when its first frame is on screen. If there is none in 10 seconds, the next way is
   tried: the hardware decoder, the software one, then libVLC. What worked is remembered for the channel. Settings can
@@ -55,7 +55,7 @@ Android 8.0 or newer, 32-bit or 64-bit. Turn on Developer options and USB or wir
 with `adb connect <TV address>:<port>`, then:
 
 ```bash
-adb install -r installers/sottp-0.5.2-Android.apk
+adb install -r installers/sottp-0.5.3-Android.apk
 ```
 
 Or copy the APK to a USB stick and open it on the TV with a file manager.
