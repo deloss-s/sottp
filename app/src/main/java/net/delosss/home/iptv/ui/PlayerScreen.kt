@@ -4,13 +4,22 @@ import android.view.KeyEvent.KEYCODE_CHANNEL_DOWN
 import android.view.KeyEvent.KEYCODE_CHANNEL_UP
 import android.view.KeyEvent.KEYCODE_DPAD_CENTER
 import android.view.KeyEvent.KEYCODE_DPAD_DOWN
+import android.view.KeyEvent.KEYCODE_DPAD_LEFT
+import android.view.KeyEvent.KEYCODE_DPAD_RIGHT
 import android.view.KeyEvent.KEYCODE_DPAD_UP
 import android.view.KeyEvent.KEYCODE_ENTER
+import android.view.KeyEvent.KEYCODE_INFO
+import android.view.KeyEvent.KEYCODE_MENU
 import android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+import android.view.KeyEvent.KEYCODE_PROG_BLUE
+import android.view.KeyEvent.KEYCODE_PROG_YELLOW
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,7 +54,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import net.delosss.home.iptv.Library
 import net.delosss.home.iptv.MainViewModel
+import net.delosss.home.iptv.Menu
 import net.delosss.home.iptv.R
 import net.delosss.home.iptv.core.data.Channel
 import net.delosss.home.iptv.player.ChannelVideoView
@@ -52,17 +65,26 @@ import net.delosss.home.iptv.player.Details
 import net.delosss.home.iptv.player.PlaybackState
 import net.delosss.home.iptv.player.Problem
 
-private const val PANEL_MS = 4000L
+private const val INFO_MS = 4000L
+private const val EXIT_MS = 2500L
 
+/**
+ * The video, always. Everything else opens over it: OK the channels, Left the groups, Right what is on. The buttons
+ * work as in OTT-play.
+ */
 @Composable
-fun PlayerScreen(vm: MainViewModel) {
+fun PlayerScreen(vm: MainViewModel, library: Library) {
     val state by vm.player.state.collectAsStateWithLifecycle()
+    val activity = LocalActivity.current
     val channel = vm.channel
     val failed = state as? PlaybackState.Failed
     val playing = state == PlaybackState.Playing
-    var panelOpen by remember { mutableStateOf(true) }
-    var panelCalls by remember { mutableIntStateOf(0) }
+    val watching = vm.menu == Menu.None
+    var infoOpen by remember { mutableStateOf(true) }
+    var exitArmed by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+
+    LaunchedEffect(library.current?.id) { vm.startWatching() }
 
     // Another app or the Home button stops the stream; it starts again on return.
     var stopped by remember { mutableStateOf(false) }
@@ -75,40 +97,75 @@ fun PlayerScreen(vm: MainViewModel) {
         }
     }
 
-    LaunchedEffect(channel?.id) { panelOpen = true }
-    LaunchedEffect(channel?.id, playing, panelOpen, panelCalls) {
-        if (panelOpen && playing) {
-            delay(PANEL_MS)
-            panelOpen = false
+    LaunchedEffect(channel?.id) { infoOpen = true }
+    LaunchedEffect(channel?.id, playing, infoOpen) {
+        if (infoOpen && playing) {
+            delay(INFO_MS)
+            infoOpen = false
         }
     }
-    LaunchedEffect(failed == null) { if (failed == null) focus.requestWhenReady() }
+    LaunchedEffect(exitArmed) {
+        delay(EXIT_MS)
+        exitArmed = false
+    }
+    LaunchedEffect(watching, failed == null) { if (watching && failed == null) focus.requestWhenReady() }
 
-    BackHandler { if (panelOpen && playing) panelOpen = false else vm.closePlayer() }
+    BackHandler {
+        when {
+            !watching -> vm.open(Menu.None)
+            infoOpen && playing -> infoOpen = false
+            exitArmed -> activity?.finish()
+            else -> exitArmed = true
+        }
+    }
+
+    // A button that opened something must not also press what it opened when it is let go.
+    var heldKey by remember { mutableIntStateOf(0) }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
-                val action: () -> Unit = when (event.code) {
-                    KEYCODE_DPAD_UP, KEYCODE_CHANNEL_UP -> ({ vm.zap(1) })
-                    KEYCODE_DPAD_DOWN, KEYCODE_CHANNEL_DOWN -> ({ vm.zap(-1) })
-                    KEYCODE_DPAD_CENTER, KEYCODE_ENTER, KEYCODE_NUMPAD_ENTER -> {
-                        // The buttons under an error message need it.
-                        if (failed != null) return@onPreviewKeyEvent false
-                        ({
-                            panelOpen = true
-                            panelCalls++
-                        })
-                    }
-                    else -> return@onPreviewKeyEvent false
+                if (event.code == heldKey) {
+                    if (event.type == KeyEventType.KeyUp) heldKey = 0
+                    return@onPreviewKeyEvent true
                 }
-                if (event.isFirstDown()) action()
+                val action: (() -> Unit)? = when (event.code) {
+                    KEYCODE_MENU, KEYCODE_PROG_YELLOW -> ({ vm.open(if (vm.menu == Menu.Main) Menu.None else Menu.Main) })
+                    KEYCODE_PROG_BLUE -> ({ vm.open(if (vm.menu == Menu.Groups) Menu.None else Menu.Groups) })
+                    KEYCODE_INFO -> ({ infoOpen = !infoOpen })
+                    KEYCODE_CHANNEL_UP -> ({ vm.zap(1) })
+                    KEYCODE_CHANNEL_DOWN -> ({ vm.zap(-1) })
+                    else -> when (vm.menu) {
+                        Menu.None -> watchingKey(event.code, vm, failed != null) { infoOpen = !infoOpen }
+                        Menu.Channels -> when (event.code) {
+                            KEYCODE_DPAD_LEFT -> ({ vm.open(Menu.Groups) })
+                            KEYCODE_DPAD_RIGHT -> ({ vm.open(Menu.None) })
+                            else -> null
+                        }
+                        Menu.Groups -> when (event.code) {
+                            KEYCODE_DPAD_LEFT -> ({ vm.open(Menu.Main) })
+                            KEYCODE_DPAD_RIGHT -> ({ vm.open(Menu.Channels) })
+                            else -> null
+                        }
+                        Menu.Main -> when (event.code) {
+                            KEYCODE_DPAD_LEFT -> ({ })
+                            KEYCODE_DPAD_RIGHT -> ({ vm.open(Menu.Groups) })
+                            else -> null
+                        }
+                    }
+                }
+                if (action == null) return@onPreviewKeyEvent false
+                if (event.isFirstDown()) {
+                    heldKey = event.code
+                    action()
+                }
                 true
             }
             .focusRequester(focus)
-            .focusable(),
+            // Under an error message it would take the focus from the buttons when Back is pressed.
+            .focusable(failed == null || !watching),
     ) {
         AndroidView(
             factory = ::ChannelVideoView,
@@ -116,24 +173,48 @@ fun PlayerScreen(vm: MainViewModel) {
             onRelease = { it.detach(vm.player) },
             update = { it.attach(vm.player) },
         )
-        if (failed != null) {
-            ProblemCard(
-                failed,
-                channel,
-                vm,
-                Modifier.align(Alignment.Center),
-            )
+        if (failed != null && watching) {
+            ProblemCard(failed, channel, vm, Modifier.align(Alignment.Center))
         }
         AnimatedVisibility(
-            failed == null && (panelOpen || !playing),
+            watching && failed == null && (infoOpen || !playing),
             Modifier.align(Alignment.BottomStart),
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
             if (channel != null) ChannelPanel(channel, state)
         }
+        AnimatedVisibility(
+            !watching,
+            enter = fadeIn() + slideInHorizontally { -it / 4 },
+            exit = fadeOut() + slideOutHorizontally { -it / 4 },
+        ) {
+            ChannelMenu(vm, library, onExit = { activity?.finish() })
+        }
+        if (exitArmed) {
+            Text(
+                stringResource(R.string.exit_again),
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(ScreenPadding)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.large)
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
     }
 }
+
+/** The arrows and OK with nothing open over the video. Under an error message Left, Right and OK are for its buttons. */
+private fun watchingKey(code: Int, vm: MainViewModel, failed: Boolean, toggleInfo: () -> Unit): (() -> Unit)? =
+    when (code) {
+        KEYCODE_DPAD_UP -> ({ vm.zap(1) })
+        KEYCODE_DPAD_DOWN -> ({ vm.zap(-1) })
+        KEYCODE_DPAD_CENTER, KEYCODE_ENTER, KEYCODE_NUMPAD_ENTER -> ({ vm.open(Menu.Channels) }).takeIf { !failed }
+        KEYCODE_DPAD_LEFT -> ({ vm.open(Menu.Groups) }).takeIf { !failed }
+        KEYCODE_DPAD_RIGHT -> toggleInfo.takeIf { !failed }
+        else -> null
+    }
 
 @Composable
 private fun ChannelPanel(channel: Channel, state: PlaybackState) {
@@ -211,7 +292,7 @@ private fun ProblemCard(failed: PlaybackState.Failed, channel: Channel?, vm: Mai
 
     Column(
         modifier
-            .widthIn(max = 640.dp)
+            .widthIn(max = 760.dp)
             .background(colors.surfaceVariant, MaterialTheme.shapes.large)
             .padding(32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -237,6 +318,7 @@ private fun ProblemCard(failed: PlaybackState.Failed, channel: Channel?, vm: Mai
             actions.forEachIndexed { index, (label, action) ->
                 ActionButton(label, action, if (index == 0) Modifier.focusRequester(focus) else Modifier)
             }
+            ActionButton(stringResource(R.string.channel_list), { vm.open(Menu.Channels) })
             ActionButton(stringResource(R.string.details), { showDetails = !showDetails }, selected = showDetails)
         }
     }

@@ -114,7 +114,7 @@ fun AddPlaylistScreen(vm: MainViewModel) {
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ActionButton(
                 stringResource(if (added == null) R.string.add else R.string.watch),
-                if (added == null) submit else ({ vm.show(Screen.Live) }),
+                if (added == null) submit else ({ vm.show(Screen.Player) }),
                 Modifier.focusRequester(buttonFocus),
             )
             if (added == null) ActionButton(stringResource(R.string.cancel), { vm.closeAddPlaylist() })

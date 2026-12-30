@@ -7,11 +7,11 @@
 An IPTV player for Android TV: add a link to an m3u playlist, pick a channel, watch.<br>
 No accounts, no ads, no analytics, no built-in channels.
 
-<img src="docs/channels.jpg" width="49%" alt="Channel list"> <img src="docs/player.jpg" width="49%" alt="Player">
+<img src="docs/channels.jpg" width="49%" alt="Groups and channels over the video"> <img src="docs/player.jpg" width="49%" alt="Player">
 
 </div>
 
-Version 0.2 has playlists, the channel list and playback that looks for a way to show the channel. What comes next
+Version 0.3 has playlists, a channel menu over the video and playback that looks for a way to show the channel. What comes next
 is in [SPEC.md](SPEC.md) (in Russian).
 
 ## What works
@@ -27,12 +27,23 @@ is in [SPEC.md](SPEC.md) (in Russian).
 - If nothing helps, the app says why, offers the button most likely to help, and shows the technical details.
   Addresses are never shown or logged: they can hold a personal key.
 
-| Button | Watching | In the list |
+## The remote
+
+The app starts with the last channel. Everything else opens over the video, and Left and Right move between the lists:
+main menu, groups, channels. The buttons work as in OTT-play.
+
+| Button | Watching | In the menu |
 |---|---|---|
-| Up, Down, Channel +/− | Next, previous channel | Move |
-| OK | Show the channel panel | Open the channel |
-| Digits | Go to the channel number | Move to the channel number |
-| Back | Hide the panel, then back to the list | Exit |
+| OK | Open the channels | Open the channel or the group |
+| Left | Open the groups | Channels, then groups, then main menu |
+| Right | Show or hide what is on | Main menu, then groups, then channels, then back to the video |
+| Up, Down | Next, previous channel of the group | Move |
+| Channel +/− | Next, previous channel | The same |
+| Digits | Go to the channel number | The same |
+| Menu or yellow | Main menu: playlists, settings, exit | Close it |
+| Blue | Open the groups | Close them |
+| Info | Show or hide what is on | |
+| Back | Hide what is on; twice to exit | Back to the video |
 
 ## Install
 
@@ -40,7 +51,7 @@ Android 8.0 or newer, 32-bit or 64-bit. Turn on Developer options and USB or wir
 with `adb connect <TV address>:<port>`, then:
 
 ```bash
-adb install -r installers/sottp-0.2.0-Android.apk
+adb install -r installers/sottp-0.3.0-Android.apk
 ```
 
 Or copy the APK to a USB stick and open it on the TV with a file manager.
@@ -86,6 +97,7 @@ It builds the APK on this Mac and uploads it to both servers as `v<version>`, th
 - libVLC passes on only the `User-Agent` and `Referer` of a channel, no other headers. It decodes in software, so 4K
   may be too much for the TV.
 - libVLC makes the APK large: about 43 MB.
+- TV guide and archive, which OTT-play opens with Right from the channels, are not there yet: Right closes the menu.
 - Audio tracks, subtitles, favourites, search and adding by QR code or file are not there yet.
 - Playlist links are encrypted with a key from the Android Keystore. Channel addresses are stored in the app's
   private database as they are, so that lists of thousands of channels stay fast.

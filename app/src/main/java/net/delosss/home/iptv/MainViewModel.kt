@@ -30,7 +30,10 @@ import net.delosss.home.iptv.player.ChannelPlayer
 import net.delosss.home.iptv.player.Decoder
 import net.delosss.home.iptv.player.PlayRequest
 
-enum class Screen { Live, Settings, AddPlaylist, Player }
+enum class Screen { Player, Settings, AddPlaylist }
+
+/** What is open over the video. Left goes from [Channels] to [Groups] to [Main], Right goes back. */
+enum class Menu { None, Main, Groups, Channels }
 
 /** The playlists and the channels of the one in use. */
 class Library(val playlists: List<Playlist>, val current: Playlist?, val channels: List<Channel>) {
@@ -60,15 +63,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val decoder: StateFlow<Decoder?> = settings.decoder.map(::decoderByName)
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    var screen by mutableStateOf(Screen.Live)
+    var screen by mutableStateOf(Screen.Player)
         private set
 
-    /** The screen that opens takes the focus from the rail, then calls [onContentFocused]. */
+    var menu by mutableStateOf(Menu.None)
+        private set
+
+    /** The screen that opens takes the focus, then calls [onContentFocused]. */
     var focusContent by mutableStateOf(true)
         private set
 
-    /** Null is all channels. */
+    /** The group being watched: Up and Down stay in it. Null is all channels. */
     var group by mutableStateOf<String?>(null)
+        private set
+
+    /** The group open in the menu; it becomes [group] when a channel is picked from it. */
+    var browsedGroup by mutableStateOf<String?>(null)
         private set
 
     /** The channel on screen, or the last one that was. */
@@ -91,14 +101,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var digitsJob: Job? = null
     private var addJob: Job? = null
 
-    init {
-        viewModelScope.launch {
-            val last = settings.channelId.first()
-            val loaded = library.first { it != null }!!
-            if (channel == null) channel = loaded.channels.find { it.id == last }
-        }
-    }
-
     private fun library(): Flow<Library> {
         val selected = combine(repository.playlists, settings.playlistId) { playlists, id ->
             playlists to (playlists.find { it.id == id } ?: playlists.firstOrNull())
@@ -114,10 +116,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // Screens
 
-    fun show(next: Screen, focus: Boolean = true) {
+    fun show(next: Screen) {
         if (next == Screen.AddPlaylist) addState = LoadState.Idle
         clearDigits()
-        focusContent = focus
+        menu = Menu.None
+        focusContent = true
         screen = next
     }
 
@@ -125,20 +128,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         focusContent = false
     }
 
-    fun selectGroup(next: String?) {
-        group = next
+    fun open(next: Menu) {
+        if (menu == Menu.None) browsedGroup = group
+        menu = next
+    }
+
+    fun browse(next: String?) {
+        browsedGroup = next
     }
 
     // Playing
 
-    fun play(next: Channel) {
+    /** Goes on with the last channel. With none, plays the first and opens the list to pick another. */
+    fun startWatching() {
+        viewModelScope.launch {
+            val channels = library.value?.channels.orEmpty()
+            val last = channel?.id ?: settings.channelId.first()
+            val known = channels.find { it.id == last }
+            play(known ?: channels.firstOrNull() ?: return@launch)
+            if (known == null) open(Menu.Channels)
+        }
+    }
+
+    /** From the menu: the group open there is the one to stay in. */
+    fun pick(next: Channel) {
+        group = browsedGroup
+        play(next)
+    }
+
+    private fun play(next: Channel) {
         val current = library.value ?: return
         zapList = visibleChannels(current, group)
         if (zapList.none { it.id == next.id }) {
             group = null
             zapList = current.channels
         }
-        show(Screen.Player)
+        menu = Menu.None
         open(next)
     }
 
@@ -192,12 +217,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (playerHolder.isInitialized()) player.stop()
     }
 
-    fun closePlayer() {
-        suspendPlayback()
-        show(Screen.Live)
-    }
-
-    /** In the player a number opens the channel, in the list it moves the focus there. */
     fun typeDigit(digit: Int) {
         if (digits.length >= 5) return
         digits += digit
@@ -207,13 +226,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val number = digits.toInt()
             digits = ""
             val target = library.value?.channels?.find { it.number == number } ?: return@launch
-            if (screen == Screen.Player) {
-                play(target)
-            } else {
-                if (group != null && target.group != group) group = null
-                channel = target
-                focusContent = true
-            }
+            play(target)
         }
     }
 
