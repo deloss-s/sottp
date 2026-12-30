@@ -1,0 +1,81 @@
+# sottp
+
+An IPTV player for Android TV: add a link to an m3u playlist, pick a channel, watch. No accounts, no ads, no
+analytics, no built-in channels.
+
+Version 0.1 is the first stage: playlists, the channel list and playback with Media3. What comes next is in
+[SPEC.md](SPEC.md) (in Russian).
+
+## What works
+
+- Playlists by link: several of them, refresh, delete, switch. A failed refresh keeps the old channels.
+- m3u and m3u8 lists in UTF-8 or Windows-1251, plain or gzip. A link to a single HLS stream becomes one channel.
+- Groups, logos, channel numbers, `User-Agent` and `Referer` set by the playlist.
+- HLS, MPEG-TS, RTSP and RTMP, over `http://` too.
+- A channel counts as working when its first frame is on screen. If that takes over 10 seconds, or the server
+  refuses, the app says why.
+
+| Button | Watching | In the list |
+|---|---|---|
+| Up, Down, Channel +/− | Next, previous channel | Move |
+| OK | Show the channel panel | Open the channel |
+| Digits | Go to the channel number | Move to the channel number |
+| Back | Hide the panel, then back to the list | Exit |
+
+## Install
+
+Android 8.0 or newer, 32-bit or 64-bit. Turn on Developer options and USB or wireless debugging on the TV, connect
+with `adb connect <TV address>:<port>`, then:
+
+```bash
+adb install -r installers/sottp-0.1.0-Android.apk
+```
+
+Or copy the APK to a USB stick and open it on the TV with a file manager.
+
+A long link is easier to type from a phone: the remote in the Google TV app has a keyboard that can paste.
+
+## Build
+
+On a Mac, without Android Studio. Needs JDK 17 (`brew install openjdk@17`) and the Android command line tools
+(`brew install --cask android-commandlinetools`) with platform 37.0 and build tools.
+
+```bash
+scripts/build_android.sh
+```
+
+The result is `installers/sottp-<version>-Android.apk`, one file for `armeabi-v7a` and `arm64-v8a`. The version is
+`appVersion` in `gradle.properties`.
+
+The APK is signed with `release.jks` and `keystore.properties` in the root folder. They are not in git: keep a copy
+elsewhere, because without them a new version will not install over the old one. For the very first build ever,
+`scripts/build_android.sh --new-key` makes them.
+
+| Folder | What |
+|---|---|
+| `app/` | Start and screens for the remote |
+| `core/` | Playlists, database, settings |
+| `player/` | Playback |
+
+## Release
+
+Raise `appVersion`, commit, push `main` to `origin` (Forgejo) and `origin-gh` (GitHub), then:
+
+```bash
+scripts/release.sh
+```
+
+It builds the APK on this Mac and uploads it to both servers as `v<version>`, then deletes the older releases.
+
+## Known limits
+
+- Checked on an emulator only (Android 16, arm64). Not yet run on a real TV or as a 32-bit app.
+- RTSP, RTMP, Windows-1251 and gzip lists are written but have not been tried on real ones.
+- One decoder for now: if the TV cannot decode a channel, there is no fallback yet, and no automatic reconnect.
+- Audio tracks, subtitles, favourites, search and adding by QR code or file are not there yet.
+- Playlist links are encrypted with a key from the Android Keystore. Channel addresses are stored in the app's
+  private database as they are, so that lists of thousands of channels stay fast.
+
+## Licenses
+
+Icons: [Material Symbols](https://github.com/google/material-design-icons), Apache License 2.0.

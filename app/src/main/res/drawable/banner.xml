@@ -1,0 +1,16 @@
+<!-- "sottp" in round strokes, next to a play mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="@color/brand" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="@color/on_brand"
+        android:pathData="M58,58h28a20,20 0,0 1,20 20v24a20,20 0,0 1,-20 20h-28a20,20 0,0 1,-20 -20v-24a20,20 0,0 1,20 -20z" />
+    <path android:fillColor="@color/brand" android:strokeColor="@color/brand" android:strokeWidth="6" android:strokeLineJoin="round"
+        android:pathData="M65,79v22l18,-11z" />
+    <path android:strokeColor="@color/on_brand" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M150,81c-3,-5 -20,-6 -20,2c0,10 21,4 21,15c0,9 -18,9 -22,2
+            M167,91a13,14 0,1 0,26 0a13,14 0,1 0,-26 0
+            M213,64v32q0,9 9,9 M205,78h17
+            M239,64v32q0,9 9,9 M231,78h17
+            M262,78v46 M262,91a12.5,14 0,1 0,25 0a12.5,14 0,1 0,-25 0" />
+</vector>

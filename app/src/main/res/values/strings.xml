@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">sottp</string>
+
+    <string name="live">Live</string>
+    <string name="settings">Settings</string>
+    <string name="all">All</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="welcome_title">Watch your channels</string>
+    <string name="welcome_text">Add a link to an m3u or m3u8 playlist to start.</string>
+
+    <string name="add_playlist">Add playlist</string>
+    <string name="playlist_link">Playlist link</string>
+    <string name="playlist_name">Name (optional)</string>
+    <string name="add">Add</string>
+    <string name="checking">Checking the playlist…</string>
+    <string name="watch">Watch</string>
+    <plurals name="channels">
+        <item quantity="one">%d channel</item>
+        <item quantity="other">%d channels</item>
+    </plurals>
+
+    <string name="playlists">Playlists</string>
+    <string name="use">Use</string>
+    <string name="in_use">In use</string>
+    <string name="refresh">Refresh</string>
+    <string name="refreshing">Refreshing…</string>
+    <string name="delete">Delete</string>
+    <string name="delete_again">Press again</string>
+    <string name="updated">%1$s · updated %2$s</string>
+    <string name="version">sottp %s</string>
+
+    <string name="error_bad_link">This is not a link. It should look like http://example.com/list.m3u8</string>
+    <string name="error_forbidden">The server refused access (%d). The subscription may be over, or a VPN is in the way.</string>
+    <string name="error_not_found">There is no playlist at this link (%d).</string>
+    <string name="error_http">The server answered with an error (%d).</string>
+    <string name="error_unreachable">The server does not respond. Check the link and the network.</string>
+    <string name="error_not_playlist">There are no channels at this link.</string>
+    <string name="error_too_big">The file is too big for a playlist.</string>
+    <string name="error_link_lost">The saved link cannot be read. Delete the playlist and add it again.</string>
+    <string name="error_storage">The playlist could not be saved on the TV.</string>
+
+    <string name="retry">Retry</string>
+    <string name="next_channel">Next channel</string>
+    <string name="connecting">Connecting…</string>
+    <string name="channel_forbidden">The server refuses access</string>
+    <string name="channel_forbidden_text">The subscription may be over, the channel may need another User-Agent, or a VPN is in the way.</string>
+    <string name="channel_not_found">This channel no longer exists</string>
+    <string name="channel_not_found_text">Refresh the playlist in Settings: the address may have changed.</string>
+    <string name="channel_server_error">The server answered with an error</string>
+    <string name="channel_server_error_text">Try again a little later.</string>
+    <string name="channel_unreachable">The server does not respond</string>
+    <string name="channel_unreachable_text">Check the network, then try again.</string>
+    <string name="channel_no_picture">The TV cannot show this video</string>
+    <string name="channel_no_picture_text">The channel sends video the TV did not manage to decode.</string>
+    <string name="channel_no_data">Nothing is on air</string>
+    <string name="channel_no_data_text">The channel opened, but there is nothing to play in it.</string>
+    <string name="http_code">Code %d</string>
+</resources>

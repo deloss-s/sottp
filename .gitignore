@@ -1,0 +1,14 @@
+.DS_Store
+.gradle/
+.kotlin/
+.idea/
+*.iml
+build/
+local.properties
+
+# Signing key: keep a copy outside this folder, never commit it
+/release.jks
+/keystore.properties
+
+# Built packages go to releases, not to commits
+/installers/
