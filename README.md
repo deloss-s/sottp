@@ -7,7 +7,7 @@
 An IPTV player for Android TV: add a link to an m3u playlist, pick a channel, watch.<br>
 No accounts, no ads, no analytics, no built-in channels.
 
-<img src="docs/player.jpg" width="49%" alt="Player">
+<img src="docs/channels.jpg" width="49%" alt="Channel list with the TV guide"> <img src="docs/player.jpg" width="49%" alt="Watching a channel">
 
 </div>
 
@@ -112,4 +112,4 @@ It builds the APK on this Mac and uploads it to GitHub as `v<version>`, then del
 - Playback: [Media3](https://github.com/androidx/media), Apache License 2.0, and
   [libVLC](https://code.videolan.org/videolan/vlc-android), LGPL 2.1 or later.
 - Icons: [Material Symbols](https://github.com/google/material-design-icons), Apache License 2.0.
-- Screenshots: made-up channels; the picture is from *Big Buck Bunny*, © Blender Foundation, [CC BY 3.0](https://peach.blender.org/about/).
+- Screenshots: sample channels with a public TV guide; the picture is from *Big Buck Bunny*, © Blender Foundation, [CC BY 3.0](https://peach.blender.org/about/).
