@@ -82,13 +82,13 @@ elsewhere, because without them a new version will not install over the old one.
 
 ## Release
 
-Raise `appVersion`, commit, push `main` to `origin` (Forgejo) and `origin-gh` (GitHub), then:
+Raise `appVersion`, commit, push `main` to `origin-gh` (GitHub), then:
 
 ```bash
 scripts/release.sh
 ```
 
-It builds the APK on this Mac and uploads it to both servers as `v<version>`, then deletes the older releases.
+It builds the APK on this Mac and uploads it to GitHub as `v<version>`, then deletes the older releases.
 
 ## Known limits
 
