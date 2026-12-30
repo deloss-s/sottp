@@ -77,6 +77,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
     val state by vm.player.state.collectAsStateWithLifecycle()
     val activity = LocalActivity.current
     val channel = vm.channel
+    val number = remember(library, vm.group, channel) { channel?.let { vm.number(library, vm.group, it) } ?: 0 }
     val failed = state as? PlaybackState.Failed
     val playing = state == PlaybackState.Playing
     val watching = vm.menu == Menu.None
@@ -182,7 +183,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
             update = { it.attach(vm.player) },
         )
         if (failed != null && watching) {
-            ProblemCard(failed, channel, vm, Modifier.align(Alignment.Center))
+            ProblemCard(failed, channel, number, vm, Modifier.align(Alignment.Center))
         }
         AnimatedVisibility(
             watching && failed == null && (infoOpen || !playing),
@@ -190,7 +191,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            if (channel != null) ChannelPanel(channel, vm.programmes[channel.name], state)
+            if (channel != null) ChannelPanel(channel, number, vm.programmes[channel.name], state)
         }
         if (!watching) ChannelMenu(vm, library, state, onExit = { activity?.finish() })
         if (exitArmed && watching) {
@@ -219,7 +220,7 @@ private fun watchingKey(code: Int, vm: MainViewModel, failed: Boolean, toggleInf
     }
 
 @Composable
-private fun ChannelPanel(channel: Channel, programme: Programme?, state: PlaybackState) {
+private fun ChannelPanel(channel: Channel, number: Int, programme: Programme?, state: PlaybackState) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier
@@ -230,7 +231,7 @@ private fun ChannelPanel(channel: Channel, programme: Programme?, state: Playbac
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(channel.number.toString(), color = colors.primary, style = MaterialTheme.typography.headlineMedium)
+        Text(number.toString(), color = colors.primary, style = MaterialTheme.typography.headlineMedium)
         Column(Modifier.weight(1f)) {
             Text(
                 channel.name,
@@ -263,7 +264,13 @@ private fun ChannelPanel(channel: Channel, programme: Programme?, state: Playbac
 
 /** What went wrong and the button that is most likely to help, then the other ways out. */
 @Composable
-private fun ProblemCard(failed: PlaybackState.Failed, channel: Channel?, vm: MainViewModel, modifier: Modifier) {
+private fun ProblemCard(
+    failed: PlaybackState.Failed,
+    channel: Channel?,
+    number: Int,
+    vm: MainViewModel,
+    modifier: Modifier,
+) {
     val text = when (failed.problem) {
         Problem.Forbidden -> R.string.channel_forbidden_text
         Problem.NotFound -> R.string.channel_not_found_text
@@ -300,7 +307,7 @@ private fun ProblemCard(failed: PlaybackState.Failed, channel: Channel?, vm: Mai
     ) {
         if (channel != null) {
             Text(
-                "${channel.number}  ${channel.name}",
+                "$number  ${channel.name}",
                 color = colors.primary,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,

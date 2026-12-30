@@ -177,6 +177,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun visibleChannels(library: Library, group: String?): List<Channel> =
         if (group == null) library.channels else library.channels.filter { it.group == group }
 
+    /** The number of a channel is its place in the group, as in OTT-play. */
+    fun number(library: Library, group: String?, channel: Channel): Int =
+        (visibleChannels(library, group).indexOfFirst { it.id == channel.id } + 1).takeIf { it > 0 } ?: channel.number
+
     // Screens
 
     fun show(next: Screen) {
@@ -215,6 +219,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val channels = library.value?.channels.orEmpty()
             val last = channel?.id ?: settings.channelId.first()
             val known = channels.find { it.id == last }
+            // After a start the numbers go on being those of the same group.
+            if (channel == null && known != null) {
+                group = settings.group.first()?.takeIf { it in library.value?.groups.orEmpty() }
+            }
             play(known ?: channels.firstOrNull() ?: return@launch)
             if (known == null) open(Menu.Channels)
         }
@@ -279,7 +287,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 },
             )
-            settings.setChannel(next.id)
+            settings.setChannel(next.id, group)
         }
     }
 
@@ -296,8 +304,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             delay(DIGITS_PAUSE_MS)
             val number = digits.toInt()
             digits = ""
-            val target = library.value?.channels?.find { it.number == number } ?: return@launch
-            play(target)
+            val watching = menu == Menu.None
+            val list = visibleChannels(library.value ?: return@launch, if (watching) group else browsedGroup)
+            val target = list.getOrNull(number - 1) ?: return@launch
+            if (watching) play(target) else pick(target)
         }
     }
 

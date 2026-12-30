@@ -47,12 +47,19 @@ class Settings(context: Context) {
         store.edit { it[PLAYLIST] = id }
     }
 
-    suspend fun setChannel(id: Long) {
-        store.edit { it[CHANNEL] = id }
+    /** The group it was watched in; null is all channels. */
+    val group: Flow<String?> = store.data.map { it[GROUP] }.distinctUntilChanged()
+
+    suspend fun setChannel(id: Long, group: String?) {
+        store.edit {
+            it[CHANNEL] = id
+            if (group == null) it.remove(GROUP) else it[GROUP] = group
+        }
     }
 
     private companion object {
         val PLAYLIST = longPreferencesKey("playlist")
+        val GROUP = stringPreferencesKey("group")
         val GUIDE = byteArrayPreferencesKey("guide")
         val DECODER = stringPreferencesKey("decoder")
         val CHANNEL = longPreferencesKey("channel")

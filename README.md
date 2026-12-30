@@ -42,7 +42,7 @@ list at a time, and Left and Right move between them: main menu, groups, channel
 | Guide | Open the programme | Close it |
 | Up, Down | Next, previous channel of the group | Move |
 | Channel +/− | Next, previous channel | The same |
-| Digits | Go to the channel number | The same |
+| Digits | Go to the channel number in the group | The same |
 | Menu or yellow | Main menu: playlists, settings, exit | Close it |
 | Blue | Open the groups | Close them |
 | Info | Show or hide what is on | |
@@ -54,7 +54,7 @@ Android 8.0 or newer, 32-bit or 64-bit. Turn on Developer options and USB or wir
 with `adb connect <TV address>:<port>`, then:
 
 ```bash
-adb install -r installers/sottp-0.5.0-Android.apk
+adb install -r installers/sottp-0.5.1-Android.apk
 ```
 
 Or copy the APK to a USB stick and open it on the TV with a file manager.
@@ -101,7 +101,7 @@ It builds the APK on this Mac and uploads it to GitHub as `v<version>`, then del
   may be too much for the TV.
 - libVLC with the video in the corner has not been checked. In one test with libVLC a live channel did not start.
 - libVLC makes the APK large: about 43 MB.
-- The TV guide has only been compiled, not run yet. Archive is not there yet.
+- The archive of past programmes is not there yet.
 - Audio tracks, subtitles, favourites, search and adding by QR code or file are not there yet.
 - Playlist links are encrypted with a key from the Android Keystore. Channel addresses are stored in the app's
   private database as they are, so that lists of thousands of channels stay fast.

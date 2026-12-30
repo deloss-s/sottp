@@ -101,7 +101,7 @@ fun ChannelMenu(vm: MainViewModel, library: Library, state: PlaybackState, onExi
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             // In the channel list it follows the focus.
             val shown = if (vm.menu == Menu.Channels || vm.menu == Menu.Programme) vm.focused else vm.channel
-            Info(vm, shown, programme.takeIf { vm.menu == Menu.Programme }, state)
+            Info(vm, library, shown, programme.takeIf { vm.menu == Menu.Programme }, state)
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 when (vm.menu) {
                     Menu.Main -> MainList(vm, onExit)
@@ -135,11 +135,13 @@ private fun Header(title: String) {
 
 /** Under the video: [channel] and [picked], or what is on there now and what comes next. */
 @Composable
-private fun Info(vm: MainViewModel, channel: Channel?, picked: Programme?, state: PlaybackState) {
+private fun Info(vm: MainViewModel, library: Library, channel: Channel?, picked: Programme?, state: PlaybackState) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.width(PreviewWidth).fillMaxHeight()) {
         Spacer(Modifier.height(PreviewHeight + 8.dp))
         if (channel == null) return@Column
+        val group = if (channel == vm.focused) vm.browsedGroup else vm.group
+        val number = remember(library, group, channel) { vm.number(library, group, channel) }
         val programme = picked ?: vm.programmes[channel.name]
         val next by produceState<Programme?>(null, channel.name, programme) {
             value = null
@@ -148,7 +150,7 @@ private fun Info(vm: MainViewModel, channel: Channel?, picked: Programme?, state
             value = vm.upcoming(channel.name, 3).firstOrNull { it.start >= programme.stop }
         }
         Text(
-            "${channel.number}  ${channel.name}",
+            "$number  ${channel.name}",
             color = colors.primary,
             style = RowText.copy(fontSize = 16.sp, lineHeight = 21.sp),
             maxLines = 1,
@@ -233,13 +235,14 @@ private fun ChannelList(vm: MainViewModel, library: Library) {
         val last = channels.indexOfFirst { it.id == vm.focused?.id }
         (if (last >= 0) last else channels.indexOfFirst { it.id == vm.channel?.id }).coerceAtLeast(0)
     }
-    MenuList(channels, start) { channel, modifier ->
+    val numbered = remember(channels) { channels.withIndex().toList() }
+    MenuList(numbered, start) { (index, channel), modifier ->
         MenuItem(
             { vm.pick(channel) },
             modifier.onFocusChanged { if (it.isFocused) vm.focus(channel) },
             selected = channel.id == vm.channel?.id,
         ) { focused ->
-            Text(channel.number.toString(), Modifier.width(38.dp), textAlign = TextAlign.End, style = RowText)
+            Text((index + 1).toString(), Modifier.width(38.dp), textAlign = TextAlign.End, style = RowText)
             Logo(channel, Modifier.size(28.dp, 17.dp))
             val programme = vm.programmes[channel.name]
             val text = buildAnnotatedString {
