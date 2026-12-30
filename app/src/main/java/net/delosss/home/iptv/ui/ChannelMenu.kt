@@ -162,6 +162,7 @@ private fun Info(vm: MainViewModel, library: Library, channel: Channel?, picked:
         }
         if (programme == null) {
             channel.group?.let { Text(it, color = colors.onSurfaceVariant, style = RowText, maxLines = 1) }
+            Text(stringResource(vm.guideResult.text), Modifier.padding(top = 4.dp), color = colors.onSurfaceVariant, style = RowText)
             return@Column
         }
         Text(

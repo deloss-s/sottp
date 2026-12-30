@@ -18,7 +18,7 @@ class SottpApp : Application(), SingletonImageLoader.Factory {
     val userAgent = "sottp/${BuildConfig.VERSION_NAME}"
     val http by lazy { createHttpClient(userAgent) }
     val playlists by lazy { PlaylistRepository(this, http) }
-    val guide by lazy { GuideRepository(this, http, playlists) }
+    val guide by lazy { GuideRepository(this, http, playlists, BuildConfig.GUIDE_URL) }
     val settings by lazy { Settings(this) }
 
     override fun onCreate() {

@@ -11,6 +11,12 @@ val signing = Properties().apply {
     if (file.exists()) file.inputStream().use(::load)
 }
 
+// The guide for playlists that come without one. Not in git, like every server address.
+val local = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use(::load)
+}
+
 android {
     namespace = "net.delosss.home.iptv"
     compileSdk { version = release(37) }
@@ -21,6 +27,7 @@ android {
         targetSdk = 36
         versionName = appVersion
         versionCode = appVersion.split(".").map(String::toInt).let { (a, b, c) -> a * 10_000 + b * 100 + c }
+        buildConfigField("String", "GUIDE_URL", "\"${local.getProperty("guideUrl", "")}\"")
         // Many TVs, TCL C8L among them, run 32-bit apps only, even on a 64-bit chip.
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }

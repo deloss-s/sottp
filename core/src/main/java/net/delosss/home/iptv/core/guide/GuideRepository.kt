@@ -1,6 +1,7 @@
 package net.delosss.home.iptv.core.guide
 
 import android.content.Context
+import android.database.SQLException
 import androidx.room.Room
 import androidx.room.withTransaction
 import java.io.IOException
@@ -28,8 +29,16 @@ enum class GuideResult {
     NoMatch,
 }
 
-/** The TV guide: from the link in Settings, else from the one in the playlist. */
-class GuideRepository(context: Context, http: OkHttpClient, private val playlists: PlaylistRepository) {
+/**
+ * The TV guide: from the link in Settings, else from the one in the playlist. The channels it does not have are
+ * looked up in [commonLink] by name.
+ */
+class GuideRepository(
+    context: Context,
+    http: OkHttpClient,
+    private val playlists: PlaylistRepository,
+    private val commonLink: String,
+) {
     private val db = Room.databaseBuilder(context.applicationContext, GuideDatabase::class.java, "guide.db")
         .fallbackToDestructiveMigration(true)
         .build()
@@ -54,16 +63,16 @@ class GuideRepository(context: Context, http: OkHttpClient, private val playlist
     /** Downloads the guide if there is none yet, or if it is older than [MAX_AGE_MS] or than the playlist. */
     suspend fun update(playlistId: Long, playlistUpdatedAt: Long, ownLink: String?): GuideResult =
         withContext(Dispatchers.IO) {
-            val text = ownLink?.trim()?.ifEmpty { null } ?: playlists.guideLink(playlistId)
-            val urls = text.orEmpty().split(SEPARATOR).mapNotNull { link ->
+            val first = ownLink?.trim()?.ifEmpty { null } ?: playlists.guideLink(playlistId)
+            val urls = (first.orEmpty().split(SEPARATOR) + commonLink).mapNotNull { link ->
                 val trimmed = link.trim()
                 (if ("://" in trimmed) trimmed else "http://$trimmed").toHttpUrlOrNull()
-            }
+            }.distinct()
             if (urls.isEmpty()) {
                 delete(playlistId)
                 return@withContext GuideResult.NoLink
             }
-            val source = text.hashCode()
+            val source = urls.hashCode()
             val now = System.currentTimeMillis()
             val last = dao.load(playlistId)
             if (last != null && last.source == source && last.loadedAt > playlistUpdatedAt && now - last.loadedAt < MAX_AGE_MS) {
@@ -84,6 +93,8 @@ class GuideRepository(context: Context, http: OkHttpClient, private val playlist
                     // Another link may still work.
                 } catch (_: IOException) {
                 } catch (_: XmlPullParserException) {
+                } catch (_: SQLException) {
+                    // No space left, most likely.
                 }
             }
             if (read == 0) return@withContext GuideResult.Failed
