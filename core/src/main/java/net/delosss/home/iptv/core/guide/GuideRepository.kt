@@ -50,9 +50,9 @@ class GuideRepository(
         dao.now(playlistId, System.currentTimeMillis())
             .associate { it.channelName to Programme(it.title, it.description, it.start, it.stop) }
 
-    /** What is on now and later. */
-    suspend fun upcoming(playlistId: Long, channelName: String, limit: Int): List<Programme> =
-        dao.upcoming(playlistId, channelName, System.currentTimeMillis(), limit)
+    /** What was on at [from] and later. */
+    suspend fun since(playlistId: Long, channelName: String, from: Long, limit: Int): List<Programme> =
+        dao.since(playlistId, channelName, from, limit)
 
     suspend fun delete(playlistId: Long) = db.withTransaction {
         dao.deleteLinks(playlistId)
@@ -109,12 +109,15 @@ class GuideRepository(
         XmltvParser(input).read(
             onChannel = matcher::add,
             wanted = { id, start, stop ->
-                start < now + AHEAD_MS && (if (stop == 0L) start + UNKNOWN_LENGTH_MS else stop) > now && matcher.has(id)
+                start < now + AHEAD_MS && matcher.has(id) &&
+                    (if (stop == 0L) start + UNKNOWN_LENGTH_MS else stop) > now - matcher.archiveDays(id) * DAY_MS
             },
             onProgramme = {
                 val stop = if (it.stop > it.start) it.stop else it.start + UNKNOWN_LENGTH_MS
                 matcher.found(it.channelId)
-                batch += ProgrammeRow(0, playlistId, prefix + it.channelId, it.start, stop, it.title, it.description)
+                // A week of the past is a lot of text for a TV to keep.
+                val description = if (stop > now) it.description else it.description?.take(PAST_DESCRIPTION)
+                batch += ProgrammeRow(0, playlistId, prefix + it.channelId, it.start, stop, it.title, description)
                 if (batch.size == BATCH) {
                     dao.insertProgrammes(batch)
                     batch.clear()
@@ -131,6 +134,8 @@ class GuideRepository(
         val SEPARATOR = Regex("""[,\s]+(?=https?://)""", RegexOption.IGNORE_CASE)
         const val BATCH = 500
         const val HOUR_MS = 3_600_000L
+        const val DAY_MS = 24 * HOUR_MS
+        const val PAST_DESCRIPTION = 300
         const val MAX_AGE_MS = 12 * HOUR_MS
         const val AHEAD_MS = 72 * HOUR_MS
         const val UNKNOWN_LENGTH_MS = 2 * HOUR_MS
@@ -147,13 +152,15 @@ private class Matcher(channels: List<GuideChannel>) {
 
     private val byId = HashMap<String, MutableList<String>>()
     private val byName = HashMap<String, MutableList<Wanted>>()
+    private val archives = channels.filter { it.archiveDays > 0 }.associate { it.name to it.archiveDays }
 
     /** Channels matched in the files before this one, which keep what they have. */
     private val done = HashSet<String>()
 
     // For the file being read.
     private val candidates = HashMap<String, MutableList<Candidate>>()
-    private val ids = HashSet<String>()
+    /** The guide channels that may be wanted, and how many days of their past. */
+    private val ids = HashMap<String, Int>()
     private val withProgrammes = HashSet<String>()
 
     val isEmpty get() = done.isEmpty()
@@ -203,7 +210,7 @@ private class Matcher(channels: List<GuideChannel>) {
     private fun offer(channel: String, id: String, rank: Int) {
         if (channel in done) return
         candidates.getOrPut(channel) { mutableListOf() } += Candidate(id, rank)
-        ids += id
+        ids[id] = maxOf(ids[id] ?: 0, archives[channel] ?: 0)
     }
 
     fun has(id: String): Boolean {
@@ -211,6 +218,8 @@ private class Matcher(channels: List<GuideChannel>) {
         if (id !in ids) addById(id)
         return id in ids
     }
+
+    fun archiveDays(id: String): Int = ids[id] ?: 0
 
     fun found(id: String) {
         withProgrammes += id

@@ -9,6 +9,10 @@
     <string name="channels_of">Channels: %s</string>
     <string name="hint_watch">Watch</string>
     <string name="hint_channels">Channels</string>
+    <string name="hint_archive">Archive</string>
+    <string name="archive_at">Archive: %s</string>
+    <string name="archive_keys">◀ ▶ 30 seconds  ·  BACK live</string>
+    <string name="watch_live">Watch live</string>
     <string name="hint_select">Select</string>
     <string name="hint_video">Video</string>
     <string name="programme">Programme</string>

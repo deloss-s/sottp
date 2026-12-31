@@ -11,7 +11,8 @@ No accounts, no ads, no analytics, no built-in channels.
 
 </div>
 
-Version 0.5 has playlists, a dense channel list with the TV guide and the video in the corner, and playback that looks for a way to show the channel. What comes next
+Version 0.6 has playlists, a dense channel list with the TV guide and the video in the corner, the archive of past
+programmes, and playback that looks for a way to show the channel. What comes next
 is in [SPEC.md](SPEC.md) (in Russian).
 
 ## What works
@@ -22,6 +23,8 @@ is in [SPEC.md](SPEC.md) (in Russian).
 - TV guide (XMLTV, plain or gzip) from the link in the playlist or one typed in Settings: what is on, progress,
   description, the next three days. Channels are matched by `tvg-id`, then by name. What the playlist has no guide for is
   looked up in a common one: `guideUrl=<XMLTV links, separated by commas>` in `local.properties` when building.
+- Archive: what was on in the last days, if the provider keeps it and the playlist says so (`timeshift`, `tvg-rec`,
+  `catchup`, `catchup-days`, `catchup-source`). Past programmes are above the current one in the programme of the channel.
 - HLS, MPEG-TS, RTSP and RTMP, over `http://` too.
 - A channel counts as working when its first frame is on screen. If there is none in 10 seconds, the next way is
   tried: the hardware decoder, the software one, then libVLC. What worked is remembered for the channel. Settings can
@@ -40,6 +43,7 @@ list at a time, and Left and Right move between them: main menu, groups, channel
 | OK | Open the channels | Open the channel or the group |
 | Left | Open the groups | Channels, then groups, then main menu |
 | Right | Show or hide what is on | Main menu, then groups, then channels, then the programme of the channel |
+| Left, Right in the archive | Back, forward 30 seconds; hold to go further | |
 | Guide | Open the programme | Close it |
 | Up, Down | Next, previous channel of the group | Move |
 | Channel +/− | Next, previous channel | The same |
@@ -47,7 +51,7 @@ list at a time, and Left and Right move between them: main menu, groups, channel
 | Menu or yellow | Main menu: playlists, settings, exit | Close it |
 | Blue | Open the groups | Close them |
 | Info | Show or hide what is on | |
-| Back | Hide what is on; twice to exit | From the channels to the groups, then to the video |
+| Back | Hide what is on; from the archive to live; twice to exit | From the channels to the groups, then to the video |
 
 ## Install
 
@@ -55,7 +59,7 @@ Android 8.0 or newer, 32-bit or 64-bit. Turn on Developer options and USB or wir
 with `adb connect <TV address>:<port>`, then:
 
 ```bash
-adb install -r installers/sottp-0.5.4-Android.apk
+adb install -r installers/sottp-0.6.0-Android.apk
 ```
 
 Or copy the APK to a USB stick and open it on the TV with a file manager.
@@ -102,7 +106,9 @@ It builds the APK on this Mac and uploads it to GitHub as `v<version>`, then del
   may be too much for the TV.
 - libVLC with the video in the corner has not been checked. In one test with libVLC a live channel did not start.
 - libVLC makes the APK large: about 43 MB.
-- The archive of past programmes is not there yet.
+- Archive: tried with one provider, whose playlist has `timeshift` only. The `catchup` kinds are written but have not
+  been tried. A channel can be marked as having an archive when the provider has none for it. No pause yet. With libVLC
+  a recording may start at its end.
 - Audio tracks, subtitles, favourites, search and adding by QR code or file are not there yet.
 - Playlist links are encrypted with a key from the Android Keystore. Channel addresses are stored in the app's
   private database as they are, so that lists of thousands of channels stay fast.

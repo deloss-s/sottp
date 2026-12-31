@@ -64,12 +64,21 @@ data class StreamInfo(
     )
 }
 
+/** Something from the archive: it is watched from its beginning and has an end. */
+class Recording(
+    /** The address that goes on from where the viewer is, for opening it again after a break. */
+    val address: () -> String,
+    val onFinished: () -> Unit,
+)
+
 /** What to play and how. */
 class PlayRequest(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
     /** Only these, in this order. */
     val decoders: List<Decoder> = Decoder.entries,
+    /** Null for a live channel. */
+    val recording: Recording? = null,
     /** Called with the decoder that put the first frame on screen. */
     val onWorked: (Decoder) -> Unit = {},
 )

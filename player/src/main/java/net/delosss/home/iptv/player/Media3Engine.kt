@@ -67,7 +67,7 @@ internal class Media3Engine(
         exo.addListener(Events())
     }
 
-    private class Opening(val url: String, val headers: Map<String, String>, val asHls: Boolean) {
+    private class Opening(val url: String, val headers: Map<String, String>, val fromStart: Boolean, val asHls: Boolean) {
         /** The server answered, so silence after that is the stream's fault. Set on a loader thread. */
         @Volatile var answered = false
         var shown = false
@@ -75,11 +75,12 @@ internal class Media3Engine(
         val isRtsp get() = url.startsWith("rtsp", ignoreCase = true)
     }
 
-    override fun open(url: String, headers: Map<String, String>) = open(Opening(url, headers, asHls = false))
+    override fun open(url: String, headers: Map<String, String>, fromStart: Boolean) =
+        open(Opening(url, headers, fromStart, asHls = false))
 
     private fun open(next: Opening) {
         opening = next
-        exo.setMediaSource(source(next))
+        if (next.fromStart) exo.setMediaSource(source(next), 0L) else exo.setMediaSource(source(next))
         exo.prepare()
         exo.playWhenReady = true
     }
@@ -145,6 +146,12 @@ internal class Media3Engine(
         val tsFlags = DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
             DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
         val item = MediaItem.Builder().setUri(Uri.parse(opening.url))
+        if (opening.fromStart) {
+            // Else Media3 may hurry to catch up with the end.
+            item.setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build(),
+            )
+        }
         if (opening.asHls) {
             return HlsMediaSource.Factory(data)
                 .setExtractorFactory(DefaultHlsExtractorFactory(tsFlags, true))
@@ -232,7 +239,7 @@ internal class Media3Engine(
             if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED && !current.asHls &&
                 current.url.startsWith("http", ignoreCase = true)
             ) {
-                open(Opening(current.url, current.headers, asHls = true))
+                open(Opening(current.url, current.headers, current.fromStart, asHls = true))
                 return
             }
             val name = error.errorCodeName.removePrefix("ERROR_CODE_")

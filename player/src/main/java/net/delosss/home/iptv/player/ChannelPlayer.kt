@@ -95,7 +95,9 @@ class ChannelPlayer(private val context: Context, http: OkHttpClient, private va
         if (_state.value != PlaybackState.Reconnecting || !current.worked) {
             _state.value = PlaybackState.Connecting(current.decoder)
         }
-        engineFor(current.decoder).open(current.request.url, current.request.headers)
+        val recording = current.request.recording
+        engineFor(current.decoder)
+            .open(recording?.address?.invoke() ?: current.request.url, current.request.headers, fromStart = recording != null)
         waiting = scope.launch {
             withTimeoutOrNull(BEGIN_TIMEOUT_MS) { engine?.awaitBegun() }
             delay(START_TIMEOUT_MS)
@@ -138,6 +140,13 @@ class ChannelPlayer(private val context: Context, http: OkHttpClient, private va
         val engine = engine ?: return
         current.info = engine.info().orElse(current.info)
         engine.stop()
+
+        val recording = current.request.recording
+        if (fault.finished && recording != null) {
+            session = null
+            _state.value = PlaybackState.Idle
+            return recording.onFinished()
+        }
 
         // A refusal right after opening is final; in the middle of watching it may be one lost piece.
         val refused = fault.httpCode in FINAL_CODES && !current.shown

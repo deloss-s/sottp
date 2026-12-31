@@ -5,7 +5,8 @@ import android.view.View
 
 /** Plays one address in one way. [ChannelPlayer] decides what to do when it does not work. Main thread only. */
 internal interface Engine {
-    fun open(url: String, headers: Map<String, String>)
+    /** [fromStart]: a recording, which may look like a live stream but must not start at its end. */
+    fun open(url: String, headers: Map<String, String>, fromStart: Boolean)
     fun stop()
     fun release()
 

@@ -10,6 +10,8 @@ import android.view.KeyEvent.KEYCODE_DPAD_UP
 import android.view.KeyEvent.KEYCODE_ENTER
 import android.view.KeyEvent.KEYCODE_GUIDE
 import android.view.KeyEvent.KEYCODE_INFO
+import android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+import android.view.KeyEvent.KEYCODE_MEDIA_REWIND
 import android.view.KeyEvent.KEYCODE_MENU
 import android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
 import android.view.KeyEvent.KEYCODE_PROG_BLUE
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +60,7 @@ import net.delosss.home.iptv.Library
 import net.delosss.home.iptv.MainViewModel
 import net.delosss.home.iptv.Menu
 import net.delosss.home.iptv.R
+import net.delosss.home.iptv.Archive
 import net.delosss.home.iptv.core.data.Channel
 import net.delosss.home.iptv.core.guide.Programme
 import net.delosss.home.iptv.player.ChannelVideoView
@@ -67,10 +71,11 @@ import net.delosss.home.iptv.player.Problem
 
 private const val INFO_MS = 4000L
 private const val EXIT_MS = 2500L
+private const val SEEK_MS = 30_000L
 
 /**
  * The video, always: on the whole screen, or in the corner while a list is open. OK opens the channels, Left the
- * groups, Right shows what is on. The buttons work as in OTT-play.
+ * groups, Right shows what is on. The buttons work as in OTT-play. In the archive Left and Right move through it.
  */
 @Composable
 fun PlayerScreen(vm: MainViewModel, library: Library) {
@@ -98,7 +103,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
         }
     }
 
-    LaunchedEffect(channel?.id) { infoOpen = true }
+    LaunchedEffect(channel?.id, vm.archive == null) { infoOpen = true }
     LaunchedEffect(channel?.id, playing, infoOpen) {
         if (infoOpen && playing) {
             delay(INFO_MS)
@@ -117,6 +122,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
             vm.menu == Menu.Channels -> vm.open(Menu.Groups)
             !watching -> vm.open(Menu.None)
             infoOpen && playing -> infoOpen = false
+            vm.archive != null -> vm.watchLive()
             exitArmed -> activity?.finish()
             else -> exitArmed = true
         }
@@ -132,6 +138,15 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
             .onPreviewKeyEvent { event ->
                 if (event.code == heldKey) {
                     if (event.type == KeyEventType.KeyUp) heldKey = 0
+                    return@onPreviewKeyEvent true
+                }
+                val seek = if (watching && failed == null && vm.archive != null) seekStep(event.code) else 0
+                if (seek != 0L) {
+                    // Held, it goes on.
+                    if (event.type == KeyEventType.KeyDown) {
+                        infoOpen = true
+                        vm.seek(seek)
+                    }
                     return@onPreviewKeyEvent true
                 }
                 val action: (() -> Unit)? = when (event.code) {
@@ -194,7 +209,7 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            if (channel != null) ChannelPanel(channel, number, vm.programmes[channel.name], state)
+            if (channel != null) ChannelPanel(channel, number, vm.programmes[channel.name], vm.archive, state)
         }
         if (!watching) ChannelMenu(vm, library, state, onExit = { activity?.finish() })
         if (exitArmed && watching) {
@@ -211,6 +226,12 @@ fun PlayerScreen(vm: MainViewModel, library: Library) {
     }
 }
 
+private fun seekStep(code: Int): Long = when (code) {
+    KEYCODE_DPAD_LEFT, KEYCODE_MEDIA_REWIND -> -SEEK_MS
+    KEYCODE_DPAD_RIGHT, KEYCODE_MEDIA_FAST_FORWARD -> SEEK_MS
+    else -> 0
+}
+
 /** The arrows and OK with nothing open over the video. Under an error message Left, Right and OK are for its buttons. */
 private fun watchingKey(code: Int, vm: MainViewModel, failed: Boolean, toggleInfo: () -> Unit): (() -> Unit)? =
     when (code) {
@@ -223,7 +244,8 @@ private fun watchingKey(code: Int, vm: MainViewModel, failed: Boolean, toggleInf
     }
 
 @Composable
-private fun ChannelPanel(channel: Channel, number: Int, programme: Programme?, state: PlaybackState) {
+private fun ChannelPanel(channel: Channel, number: Int, live: Programme?, archive: Archive?, state: PlaybackState) {
+    val programme = archive?.programme ?: live
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier
@@ -252,6 +274,25 @@ private fun ChannelPanel(channel: Channel, number: Int, programme: Programme?, s
                 )
             } else channel.group?.let {
                 Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            }
+            if (archive != null) {
+                Row(
+                    Modifier.padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.archive_at, moment(archive.position)),
+                        color = colors.primary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Progress(archive.programme, archive.position, focused = false, Modifier.size(140.dp, 4.dp))
+                    Text(
+                        stringResource(R.string.archive_keys),
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
         val status = state.status
@@ -295,7 +336,7 @@ private fun ProblemCard(
             listOf(stringResource(R.string.another_decoder) to { vm.tryAnotherDecoder(failed.details.tried) }, next)
         Problem.NotFound, Problem.NoData -> listOf(next, retry)
         Problem.ServerError, Problem.Unreachable -> listOf(retry, next)
-    }
+    }.let { if (vm.archive == null) it else listOf(stringResource(R.string.watch_live) to vm::watchLive) + it }
     val colors = MaterialTheme.colorScheme
     var showDetails by remember(failed) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }

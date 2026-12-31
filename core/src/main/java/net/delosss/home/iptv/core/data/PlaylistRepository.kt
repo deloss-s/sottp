@@ -9,6 +9,7 @@ import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import net.delosss.home.iptv.core.playlist.Archive
 import net.delosss.home.iptv.core.playlist.M3uParser
 import net.delosss.home.iptv.core.playlist.ParsedChannel
 import net.delosss.home.iptv.core.playlist.PlaylistDownloader
@@ -18,14 +19,19 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 
 /** Where a channel plays from. */
-class Stream(
+class Stream internal constructor(
     val url: String,
     val headers: Map<String, String>,
     /** The decoder that worked last time, as given to [PlaylistRepository.rememberDecoder]. */
     val decoder: String?,
     internal val playlistId: Long,
     internal val name: String,
-)
+    private val archive: Archive?,
+) {
+    /** The address of what was on from [start] to [stop], in milliseconds since 1970. Null if there is no archive. */
+    fun past(start: Long, stop: Long): String? =
+        archive?.address(url, start / 1000, stop / 1000, System.currentTimeMillis() / 1000)
+}
 
 class PlaylistRepository(context: Context, http: OkHttpClient) {
     private val db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "sottp.db").build()
@@ -40,7 +46,8 @@ class PlaylistRepository(context: Context, http: OkHttpClient) {
     suspend fun stream(channelId: Long): Stream? = dao.stream(channelId)?.let { row ->
         val headers = row.headers.lineSequence().filter { ": " in it }
             .associate { it.substringBefore(": ") to it.substringAfter(": ") }
-        Stream(row.url, headers, row.decoder, row.playlistId, row.name)
+        val archive = row.archiveType?.takeIf { row.archiveDays > 0 }?.let { Archive(row.archiveDays, it, row.archiveSource) }
+        Stream(row.url, headers, row.decoder, row.playlistId, row.name, archive)
     }
 
     suspend fun rememberDecoder(stream: Stream, decoder: String) {
@@ -116,6 +123,9 @@ class PlaylistRepository(context: Context, http: OkHttpClient) {
         tvgName = tvgName,
         url = url,
         headers = headers.entries.joinToString("\n") { "${it.key}: ${it.value}" },
+        archiveDays = archive?.days ?: 0,
+        archiveType = archive?.type,
+        archiveSource = archive?.source,
     )
 
     private fun parseLink(link: String): HttpUrl {

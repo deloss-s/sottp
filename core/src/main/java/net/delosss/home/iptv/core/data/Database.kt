@@ -12,6 +12,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.AutoMigrationSpec
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "playlists")
@@ -23,6 +25,7 @@ internal class PlaylistRow(
     /** The TV guide link from the playlist, sealed too. */
     val epgLink: ByteArray? = null,
     val channelCount: Int = 0,
+    /** 0 asks for the playlist to be downloaded again. */
     val updatedAt: Long = 0,
 )
 
@@ -43,6 +46,10 @@ internal class ChannelRow(
     val url: String,
     /** `Name: value` lines. */
     val headers: String,
+    /** How far back the provider keeps the channel; 0 if it does not. */
+    @ColumnInfo(defaultValue = "0") val archiveDays: Int = 0,
+    val archiveType: String? = null,
+    val archiveSource: String? = null,
 )
 
 /** The decoder that worked for a channel. Kept by name, because a refresh gives the channels new ids. */
@@ -63,6 +70,7 @@ data class Channel(
     val name: String,
     @ColumnInfo(name = "groupName") val group: String?,
     val logo: String?,
+    val archiveDays: Int,
 )
 
 internal class StreamRow(
@@ -71,24 +79,28 @@ internal class StreamRow(
     val url: String,
     val headers: String,
     val decoder: String?,
+    val archiveDays: Int,
+    val archiveType: String?,
+    val archiveSource: String?,
 )
 
 /** What a TV guide can know a channel by. */
-internal class GuideChannel(val name: String, val tvgId: String?, val tvgName: String?)
+internal class GuideChannel(val name: String, val tvgId: String?, val tvgName: String?, val archiveDays: Int)
 
 @Dao
 internal interface PlaylistDao {
-    @Query("SELECT name, tvgId, tvgName FROM channels WHERE playlistId = :playlistId")
+    @Query("SELECT name, tvgId, tvgName, archiveDays FROM channels WHERE playlistId = :playlistId")
     suspend fun guideChannels(playlistId: Long): List<GuideChannel>
 
     @Query("SELECT id, name, channelCount, updatedAt FROM playlists ORDER BY id")
     fun playlists(): Flow<List<Playlist>>
 
-    @Query("SELECT id, number, name, groupName, logo FROM channels WHERE playlistId = :playlistId ORDER BY number")
+    @Query("SELECT id, number, name, groupName, logo, archiveDays FROM channels WHERE playlistId = :playlistId ORDER BY number")
     fun channels(playlistId: Long): Flow<List<Channel>>
 
     @Query(
-        "SELECT c.playlistId, c.name, c.url, c.headers, d.decoder FROM channels c " +
+        "SELECT c.playlistId, c.name, c.url, c.headers, d.decoder, c.archiveDays, c.archiveType, c.archiveSource " +
+            "FROM channels c " +
             "LEFT JOIN decoders d ON d.playlistId = c.playlistId AND d.channelName = c.name WHERE c.id = :channelId",
     )
     suspend fun stream(channelId: Long): StreamRow?
@@ -120,9 +132,14 @@ internal interface PlaylistDao {
 
 @Database(
     entities = [PlaylistRow::class, ChannelRow::class, DecoderRow::class],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = ReadAgain::class)],
 )
 internal abstract class AppDatabase : RoomDatabase() {
     abstract fun playlists(): PlaylistDao
+}
+
+/** The playlists were saved without what they say about the archive. */
+internal class ReadAgain : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) = db.execSQL("UPDATE playlists SET updatedAt = 0")
 }

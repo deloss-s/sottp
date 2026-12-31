@@ -65,7 +65,7 @@ internal class VlcEngine(
         }
         .build()
 
-    override fun open(url: String, headers: Map<String, String>) {
+    override fun open(url: String, headers: Map<String, String>, fromStart: Boolean) {
         stop()
         info = StreamInfo()
         val vlc = library(context)

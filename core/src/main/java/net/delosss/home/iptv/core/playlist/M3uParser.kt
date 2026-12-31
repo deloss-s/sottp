@@ -12,6 +12,7 @@ internal data class ParsedChannel(
     val tvgId: String?,
     val tvgName: String?,
     val headers: Map<String, String>,
+    val archive: Archive?,
 )
 
 /**
@@ -33,6 +34,7 @@ internal class M3uParser(input: InputStream, private val baseUrl: String) {
         var info: Info? = null
         var group: String? = null
         val headers = LinkedHashMap<String, String>()
+        var common = emptyMap<String, String>()
         var count = 0
 
         while (true) {
@@ -41,6 +43,7 @@ internal class M3uParser(input: InputStream, private val baseUrl: String) {
                 line.isEmpty() -> Unit
                 line.startsWith("#EXTM3U", ignoreCase = true) -> {
                     val attributes = attributes(line)
+                    common = common + attributes
                     epgUrl = epgUrl ?: (attributes["url-tvg"] ?: attributes["x-tvg-url"])?.ifBlank { null }
                 }
                 line.startsWith("#EXT-X-TARGETDURATION", ignoreCase = true) ||
@@ -68,6 +71,7 @@ internal class M3uParser(input: InputStream, private val baseUrl: String) {
                                 tvgId = a["tvg-id"]?.ifBlank { null },
                                 tvgName = a["tvg-name"]?.ifBlank { null },
                                 headers = headers.toMap(),
+                                archive = Archive.from(a, common),
                             ),
                         )
                     }

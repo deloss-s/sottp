@@ -45,17 +45,17 @@ internal interface GuideDao {
     @Query(
         "SELECT l.channelName, p.title, p.description, p.start, p.stop FROM links l " +
             "JOIN programmes p ON p.playlistId = l.playlistId AND p.guideId = l.guideId " +
-            "WHERE l.playlistId = :playlistId AND p.start <= :now AND p.stop > :now ORDER BY p.start",
+            "WHERE l.playlistId = :playlistId AND p.start BETWEEN :now - 86400000 AND :now AND p.stop > :now ORDER BY p.start",
     )
     suspend fun now(playlistId: Long, now: Long): List<ChannelProgramme>
 
     @Query(
         "SELECT p.title, p.description, p.start, p.stop FROM links l " +
             "JOIN programmes p ON p.playlistId = l.playlistId AND p.guideId = l.guideId " +
-            "WHERE l.playlistId = :playlistId AND l.channelName = :channelName AND p.stop > :now " +
+            "WHERE l.playlistId = :playlistId AND l.channelName = :channelName AND p.stop > :from " +
             "ORDER BY p.start LIMIT :limit",
     )
-    suspend fun upcoming(playlistId: Long, channelName: String, now: Long, limit: Int): List<Programme>
+    suspend fun since(playlistId: Long, channelName: String, from: Long, limit: Int): List<Programme>
 
     @Query("SELECT COUNT(*) FROM links WHERE playlistId = :playlistId")
     suspend fun linkCount(playlistId: Long): Int

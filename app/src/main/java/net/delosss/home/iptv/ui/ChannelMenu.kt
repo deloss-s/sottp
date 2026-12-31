@@ -112,7 +112,7 @@ fun ChannelMenu(vm: MainViewModel, library: Library, state: PlaybackState, onExi
                 }
             }
         }
-        Hints(vm.menu)
+        Hints(vm.menu, hasArchive = (vm.focused?.archiveDays ?: 0) > 0)
     }
 }
 
@@ -147,7 +147,7 @@ private fun Info(vm: MainViewModel, library: Library, channel: Channel?, picked:
             value = null
             if (picked != null || programme == null) return@produceState
             delay(150) // not for every channel passed on the way
-            value = vm.upcoming(channel.name, 3).firstOrNull { it.start >= programme.stop }
+            value = vm.programmes(channel.name, vm.now, 3).firstOrNull { it.start >= programme.stop }
         }
         Text(
             "$number  ${channel.name}",
@@ -159,6 +159,9 @@ private fun Info(vm: MainViewModel, library: Library, channel: Channel?, picked:
         if (channel.id == vm.channel?.id) {
             val status = (state as? PlaybackState.Failed)?.problem?.title ?: state.status
             if (status != null) Text(stringResource(status), style = RowText)
+            vm.archive?.let {
+                Text(stringResource(R.string.archive_at, moment(it.position)), style = RowText, maxLines = 1)
+            }
         }
         if (programme == null) {
             channel.group?.let { Text(it, color = colors.onSurfaceVariant, style = RowText, maxLines = 1) }
@@ -259,25 +262,33 @@ private fun ChannelList(vm: MainViewModel, library: Library) {
     }
 }
 
-/** What is on and later. OK watches the channel. */
+/** What is on and later, and above it what the archive still has. OK watches it. */
 @Composable
 private fun ProgrammeList(vm: MainViewModel, onFocus: (Programme?) -> Unit) {
     val channel = vm.focused ?: return
     val context = LocalContext.current
     val loaded by produceState<List<Programme>?>(null, channel.name, vm.guideResult) {
-        value = vm.upcoming(channel.name, 200)
+        val now = System.currentTimeMillis()
+        val oldest = vm.oldest(channel, now)
+        value = vm.programmes(channel.name, oldest, 1000).filter { it.stop > now || it.start >= oldest }
     }
     val programmes = loaded ?: return
     if (programmes.isEmpty()) {
         // It takes the focus, so that the buttons go on working.
         MenuList(listOf(vm.guideResult.text), 0) { text, modifier ->
-            MenuItem({ vm.pick(channel) }, modifier) { ItemText(stringResource(text), it) }
+            MenuItem({ vm.pickLive(channel) }, modifier) { ItemText(stringResource(text), it) }
         }
         return
     }
-    MenuList(programmes, 0) { programme, modifier ->
+    val start = remember(programmes) {
+        // What is watched from the archive, else what is on now.
+        val watched = vm.archive?.takeIf { channel.id == vm.channel?.id }?.position ?: vm.now
+        programmes.indexOfFirst { it.stop > watched }.let { if (it < 0) programmes.lastIndex else it }
+    }
+    MenuList(programmes, start) { programme, modifier ->
+        val over = programme.stop <= vm.now
         MenuItem(
-            { vm.pick(channel) },
+            { if (over) vm.pickPast(channel, programme) else vm.pickLive(channel) },
             modifier.onFocusChanged { if (it.isFocused) onFocus(programme) },
         ) { focused ->
             val time = remember(programme) {
@@ -286,17 +297,19 @@ private fun ProgrammeList(vm: MainViewModel, onFocus: (Programme?) -> Unit) {
             }
             Text(time, Modifier.width(100.dp), style = RowText, maxLines = 1)
             ItemText(programme.title, focused, Modifier.weight(1f))
-            if (programme.start <= vm.now) Progress(programme, vm.now, focused)
+            if (over) {
+                Text("▶", color = if (focused) Color.Unspecified else ProgrammeColor, style = RowText.copy(fontSize = 11.sp))
+            } else if (programme.start <= vm.now) Progress(programme, vm.now, focused)
         }
     }
 }
 
 /** How much of the programme is over. */
 @Composable
-private fun Progress(programme: Programme, now: Long, focused: Boolean) {
+fun Progress(programme: Programme, now: Long, focused: Boolean, modifier: Modifier = Modifier.size(32.dp, 4.dp)) {
     val color = if (focused) MaterialTheme.colorScheme.onPrimary else ProgrammeColor
     Box(
-        Modifier.size(32.dp, 4.dp).drawBehind {
+        modifier.drawBehind {
             val part = ((now - programme.start).toFloat() / (programme.stop - programme.start)).coerceIn(0f, 1f)
             drawRect(color.copy(alpha = 0.3f))
             drawRect(color, size = Size(size.width * part, size.height))
@@ -324,12 +337,20 @@ fun hours(programme: Programme): String {
     }
 }
 
+/** A day and time in the archive. */
+@Composable
+fun moment(time: Long): String {
+    val flags = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
+    return DateUtils.formatDateTime(LocalContext.current, time, flags)
+}
+
 /** What the buttons do here, for those who do not remember. */
 @Composable
-private fun Hints(menu: Menu) {
+private fun Hints(menu: Menu, hasArchive: Boolean) {
     val hints = when (menu) {
         Menu.Channels -> listOf("OK" to R.string.hint_watch, "◀" to R.string.groups, "▶" to R.string.programme)
-        Menu.Programme -> listOf("OK" to R.string.hint_watch, "◀" to R.string.hint_channels)
+        Menu.Programme -> listOf("OK" to R.string.hint_watch, "◀" to R.string.hint_channels) +
+            if (hasArchive) listOf("▲" to R.string.hint_archive) else emptyList()
         Menu.Groups -> listOf("OK ▶" to R.string.hint_channels, "◀" to R.string.menu)
         else -> listOf("OK" to R.string.hint_select, "▶" to R.string.groups)
     }

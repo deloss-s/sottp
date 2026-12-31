@@ -2,6 +2,7 @@ package net.delosss.home.iptv
 
 import android.app.Application
 import android.database.SQLException
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,11 +37,15 @@ import net.delosss.home.iptv.player.ChannelPlayer
 import net.delosss.home.iptv.player.Decoder
 import net.delosss.home.iptv.player.PlayRequest
 import net.delosss.home.iptv.player.PlaybackState
+import net.delosss.home.iptv.player.Recording
 
 enum class Screen { Player, Settings, AddPlaylist }
 
 /** The list that is open. Left goes from [Programme] to [Channels] to [Groups] to [Main], Right goes back. */
 enum class Menu { None, Main, Groups, Channels, Programme }
+
+/** What is watched from the archive. [position] is the moment on screen, in milliseconds since 1970. */
+data class Archive(val programme: Programme, val position: Long)
 
 /** The playlists and the channels of the one in use. */
 class Library(val playlists: List<Playlist>, val current: Playlist?, val channels: List<Channel>) {
@@ -112,6 +117,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var channel by mutableStateOf<Channel?>(null)
         private set
 
+    /** Null while [channel] is live. */
+    var archive by mutableStateOf<Archive?>(null)
+        private set
+
     /** Digits typed on the remote so far. */
     var digits by mutableStateOf("")
         private set
@@ -127,8 +136,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var openJob: Job? = null
     private var digitsJob: Job? = null
     private var addJob: Job? = null
+    private var seekJob: Job? = null
 
     init {
+        viewModelScope.launch { followArchive() }
         viewModelScope.launch {
             val playlist = library.filterNotNull().map { it.current?.let { list -> list.id to list.updatedAt } }
                 .distinctUntilChanged()
@@ -137,6 +148,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 guideResult = null
                 if (list == null) return@collectLatest
                 val (id, updatedAt) = list
+                if (updatedAt == 0L) refreshPlaylist(id)
                 coroutineScope {
                     launch {
                         while (true) {
@@ -155,10 +167,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun upcoming(channelName: String, limit: Int): List<Programme> {
+    /** What was on at [from] and later. */
+    suspend fun programmes(channelName: String, from: Long, limit: Int): List<Programme> {
         val id = library.value?.current?.id ?: return emptyList()
-        return guide.upcoming(id, channelName, limit)
+        return guide.since(id, channelName, from, limit)
     }
+
+    private suspend fun programmeAt(channel: Channel, time: Long): Programme? =
+        programmes(channel.name, time, 1).firstOrNull()?.takeIf { it.start <= time }
 
     fun setGuideLink(link: String) {
         viewModelScope.launch { settings.setGuideLink(link.trim().ifEmpty { null }) }
@@ -235,7 +251,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         play(next, reopen = next.id != channel?.id || player.state.value is PlaybackState.Failed)
     }
 
-    private fun play(next: Channel, reopen: Boolean = true) {
+    /** From the programme: the channel as it is now, even if its archive is on screen. */
+    fun pickLive(next: Channel) {
+        group = browsedGroup
+        play(next, reopen = next.id != channel?.id || archive != null || player.state.value is PlaybackState.Failed)
+    }
+
+    /** From the programme: something that is over. */
+    fun pickPast(next: Channel, programme: Programme) {
+        group = browsedGroup
+        play(next, at = Archive(programme, programme.start))
+    }
+
+    private fun play(next: Channel, reopen: Boolean = true, at: Archive? = null) {
         val current = library.value ?: return
         zapList = visibleChannels(current, group)
         if (zapList.none { it.id == next.id }) {
@@ -243,19 +271,71 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             zapList = current.channels
         }
         menu = Menu.None
-        if (reopen) open(next)
+        if (reopen) open(next, at)
     }
 
     /** Opens the current channel again: after an error, or when the app comes back to the screen. */
     fun replay() {
-        channel?.let(::open)
+        channel?.let { open(it, archive) }
+    }
+
+    fun watchLive() {
+        channel?.let { open(it) }
+    }
+
+    /** Moves within the archive. Held or pressed again, it adds up, and the stream opens once, at the end. */
+    fun seek(by: Long) {
+        val from = archive ?: return
+        val current = channel ?: return
+        val now = System.currentTimeMillis()
+        val target = (from.position + by).coerceAtLeast(oldest(current, now))
+        if (target > now - LIVE_EDGE_MS) return watchLive()
+        archive = from.copy(position = target)
+        seekJob?.cancel()
+        seekJob = viewModelScope.launch {
+            delay(SEEK_PAUSE_MS)
+            open(current, Archive(programmeAt(current, target) ?: from.programme, target))
+        }
+    }
+
+    /** Where the archive of the channel begins. */
+    fun oldest(channel: Channel, now: Long): Long = now - channel.archiveDays * DAY_MS
+
+    /** Counts the time watched: the stream itself does not tell what moment it shows. */
+    private suspend fun followArchive() {
+        var last = SystemClock.elapsedRealtime()
+        while (true) {
+            delay(TICK_MS)
+            val time = SystemClock.elapsedRealtime()
+            val passed = time - last
+            last = time
+            val before = archive ?: continue
+            if (seekJob?.isActive == true || player.state.value != PlaybackState.Playing) continue
+            val position = before.position + passed
+            val next = if (position < before.programme.stop) null else channel?.let { programmeAt(it, position) }
+            // Another channel may have been opened while the guide was asked.
+            if (archive === before) archive = Archive(next ?: before.programme, position)
+        }
+    }
+
+    /** The recording ran out: goes on with the next programme, or with what is on now. */
+    private fun onRecordingFinished() {
+        val current = channel ?: return
+        val ended = archive ?: return
+        val stop = ended.programme.stop
+        val complete = abs(ended.position - stop) < END_MS && stop < System.currentTimeMillis() - END_MS
+        if (!complete) return watchLive()
+        viewModelScope.launch {
+            val next = programmeAt(current, stop)
+            if (archive === ended) open(current, next?.let { Archive(it, stop) })
+        }
     }
 
     /** Goes through all the decoders again, starting after the last of [tried], whatever Settings say. */
     fun tryAnotherDecoder(tried: List<Decoder>) {
         val all = Decoder.entries
         val start = (tried.lastOrNull()?.ordinal ?: -1) + 1
-        channel?.let { open(it, all.indices.map { index -> all[(start + index) % all.size] }) }
+        channel?.let { open(it, archive, all.indices.map { index -> all[(start + index) % all.size] }) }
     }
 
     /** For a channel the server refuses: its address in the playlist may have changed. */
@@ -270,18 +350,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         open(zapList[(index + step).mod(zapList.size)])
     }
 
-    private fun open(next: Channel, decoders: List<Decoder>? = null) {
+    private fun open(next: Channel, at: Archive? = null, decoders: List<Decoder>? = null) {
         channel = next
+        archive = at
+        seekJob?.cancel()
         openJob?.cancel()
         openJob = viewModelScope.launch {
             val stream = repository.stream(next.id) ?: return@launch
+            val past = { archive?.let { stream.past(it.position, it.programme.stop) } ?: stream.url }
             val manual = decoderByName(settings.decoder.first())
             val remembered = decoderByName(stream.decoder)
             val order = decoders
                 ?: manual?.let(::listOf)
                 ?: (listOfNotNull(remembered) + Decoder.entries).distinct()
             player.play(
-                PlayRequest(stream.url, stream.headers, order) { worked ->
+                PlayRequest(
+                    stream.url,
+                    stream.headers,
+                    order,
+                    if (at == null) null else Recording(past, ::onRecordingFinished),
+                ) { worked ->
                     if (manual == null && worked != (remembered ?: Decoder.Hardware)) {
                         viewModelScope.launch { repository.rememberDecoder(stream, worked.name) }
                     }
@@ -293,6 +381,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun suspendPlayback() {
         openJob?.cancel()
+        seekJob?.cancel()
         if (playerHolder.isInitialized()) player.stop()
     }
 
@@ -337,6 +426,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun usePlaylist(id: Long) {
         group = null
         channel = null
+        archive = null
         viewModelScope.launch { settings.setPlaylist(id) }
     }
 
@@ -370,8 +460,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun findAgain(playlistId: Long) {
         val channels = repository.channels(playlistId).first()
         if (group != null && channels.none { it.group == group }) group = null
-        val old = channel ?: return
-        channel = channels.filter { it.name == old.name }.minByOrNull { abs(it.number - old.number) }
+        fun again(old: Channel?) =
+            channels.filter { it.name == old?.name }.minByOrNull { abs(it.number - (old?.number ?: 0)) }
+        focused = again(focused)
+        if (channel == null) return
+        channel = again(channel)
+        channel?.let { settings.setChannel(it.id, group) }
         zapList = channels.filter { group == null || it.group == group }
     }
 
@@ -380,6 +474,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (library.value?.current?.id == id) {
                 group = null
                 channel = null
+                archive = null
             }
             repository.delete(id)
             guide.delete(id)
@@ -401,6 +496,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val DIGITS_PAUSE_MS = 1500L
+        const val DAY_MS = 86_400_000L
+        const val TICK_MS = 1000L
+        const val SEEK_PAUSE_MS = 700L
+
+        /** Closer to now than this there is nothing recorded yet. */
+        const val LIVE_EDGE_MS = 60_000L
+        const val END_MS = 120_000L
         const val CLOCK_MS = 20_000L
         const val GUIDE_CHECK_MS = 3_600_000L
     }
