@@ -90,13 +90,14 @@ elsewhere, because without them a new version will not install over the old one.
 
 ## Release
 
-Raise `appVersion`, commit, push `main` to `origin-gh` (GitHub), then:
+Raise `appVersion`, commit, push `main` to both servers, `origin` (Forgejo) and `origin-gh` (GitHub), then:
 
 ```bash
 scripts/release.sh
 ```
 
-It builds the APK on this Mac and uploads it to GitHub as `v<version>`, then deletes the older releases.
+It builds the APK on this Mac and uploads it to both as `v<version>`, then deletes the older releases.
+`BUILT=1 scripts/release.sh` publishes the APK that is already in `installers/`.
 
 ## Known limits
 
