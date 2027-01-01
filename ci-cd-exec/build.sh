@@ -28,7 +28,7 @@ tools() {
   signing_key
 }
 
-clean() { rm -rf app/build; }
+clean() { remove app/build; }
 
 build_android() {
   local built=app/build/outputs/apk/release/app-release.apk build_tools abis abi
@@ -113,6 +113,9 @@ signing_key() {
 If there has never been one, make it with  ci-cd-exec/build.sh --new-key
 A TV with sottp signed with another key will not take the update."
 }
+
+# Gradle may still be writing there for a moment after a build.
+remove() { rm -rf "$@" 2>/dev/null || { sleep 3; rm -rf "$@"; } || echo "Not everything could be deleted: $*" >&2; }
 
 # Puts a finished file into installers/.
 publish() { # <built file> <platform>
