@@ -162,7 +162,7 @@ APK обязательно собирать под `armeabi-v7a` и `arm64-v8a`.
 app/          запуск и экраны для пульта
 core/         плейлисты, база, поиск, настройки
 player/       Media3, libVLC, переключение между ними
-scripts/      build_android.sh, release.sh
+ci-cd-exec/   build.sh, push.sh
 installers/   готовый APK, в .gitignore
 ```
 
@@ -171,7 +171,7 @@ installers/   готовый APK, в .gitignore
 - Никаких пайплайнов на git-серверах: ни Forgejo Actions, ни GitHub Actions. Папки .forgejo и .github не создавать.
 - Автотесты, тестовый сервер и тестовые потоки не писать. Это правило важнее общих правил про проверки.
 - Общие правила взять из `CLAUDE.md` в папке проектов: сборка без Android Studio и Xcode, постоянный ключ подписи, README и интерфейс на английском.
-- Скрипт сборки и ключа сделать по образцу `navify/scripts/build_android.sh`, релиз по образцу `terminalus/build.sh`.
+- Скрипт сборки и ключа сделать по образцу `navify/scripts/build_android.sh`, релиз — `ci-cd-exec/push.sh`.
 - Результат: один файл `installers/<Имя>-<версия>-Android.apk` для обеих архитектур.
 - Готовый APK загружает в релиз сам Mac скриптом `release.sh`. Код и последний релиз лежат одинаково на Forgejo и GitHub, серверы ничего не собирают (решено 31.12.2026).
 - Ссылки `http://` должны работать: у IPTV они встречаются часто.

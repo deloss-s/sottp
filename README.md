@@ -72,15 +72,17 @@ On a Mac, without Android Studio. Needs JDK 17 (`brew install openjdk@17`) and t
 (`brew install --cask android-commandlinetools`) with platform 37.0 and build tools.
 
 ```bash
-scripts/build_android.sh
+ci-cd-exec/build.sh
 ```
+
+It installs the tools that are missing, **deletes the old build first**, builds a new one from `main` and cleans up after itself. Downloaded packages and compiled libraries stay for the next build.
 
 The result is `installers/sottp-<version>-Android.apk`, one file for `armeabi-v7a` and `arm64-v8a`. The version is
 `appVersion` in `gradle.properties`.
 
 The APK is signed with `release.jks` and `keystore.properties` in the root folder. They are not in git: keep a copy
 elsewhere, because without them a new version will not install over the old one. For the very first build ever,
-`scripts/build_android.sh --new-key` makes them.
+`ci-cd-exec/build.sh --new-key` makes them.
 
 | Folder | What |
 |---|---|
@@ -90,14 +92,15 @@ elsewhere, because without them a new version will not install over the old one.
 
 ## Release
 
-Raise `appVersion`, commit, push `main` to both servers, `origin` (Forgejo) and `origin-gh` (GitHub), then:
+Raise `appVersion` in `gradle.properties`, commit, then:
 
-```bash
-scripts/release.sh
+```sh
+ci-cd-exec/push.sh             # or: ci-cd-exec/push.sh "Notes"
 ```
 
-It builds the APK on this Mac and uploads it to both as `v<version>`, then deletes the older releases from Forgejo. GitHub keeps all of them.
-`BUILT=1 scripts/release.sh` publishes the APK that is already in `installers/`.
+It pushes `main` and publishes the APK as release `v<version>` on both git servers, `origin` (Forgejo) and `origin-gh` (GitHub). If `installers/` has no build of this commit, it builds first. Without new notes, the message of the commit that set the version is used. If the version is out already and the app has not changed, only the code is pushed. It needs `jq` and a signed-in `gh`.
+
+Forgejo and this Mac keep only the latest release, GitHub keeps all of them.
 
 ## Known limits
 
