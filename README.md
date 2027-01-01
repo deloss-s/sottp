@@ -96,7 +96,7 @@ Raise `appVersion`, commit, push `main` to both servers, `origin` (Forgejo) and 
 scripts/release.sh
 ```
 
-It builds the APK on this Mac and uploads it to both as `v<version>`, then deletes the older releases.
+It builds the APK on this Mac and uploads it to both as `v<version>`, then deletes the older releases from Forgejo. GitHub keeps all of them.
 `BUILT=1 scripts/release.sh` publishes the APK that is already in `installers/`.
 
 ## Known limits

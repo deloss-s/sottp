@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds the APK and publishes it as release v<version> on both git servers:
 # Forgejo (origin, with the login git uses for it) and GitHub (origin-gh, needs
-# gh signed in). It is the only release there: older ones are deleted after the
-# new one is complete, their tags stay.
+# gh signed in). Forgejo keeps only this release: older ones are deleted after
+# the new one is complete. GitHub keeps all of them. Tags stay everywhere.
 #   scripts/release.sh            the notes are those of the commit that set the version
 #   scripts/release.sh "Notes"    other notes
 #   BUILT=1 scripts/release.sh    publish the APK that is already in installers/
@@ -101,9 +101,6 @@ github() {
     [ "$(try on_github)" = "$digest" ] || fail "The file on GitHub is not the same"
   fi
   try gh release edit "$tag" -R "$gh_repo" --draft=false --latest >/dev/null
-  for old in $(try gh release list -R "$gh_repo" --limit 50 --json tagName -q ".[] | select(.tagName != \"$tag\") | .tagName"); do
-    try gh release delete "$old" -R "$gh_repo" --yes
-  done
   echo "https://github.com/$gh_repo/releases/tag/$tag"
 }
 
